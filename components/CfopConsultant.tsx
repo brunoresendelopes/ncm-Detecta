@@ -91,8 +91,84 @@ const CST_OPTIONS: CstOption[] = [
   { code: '900', label: '900 - Simples - Outros', type: 'csosn', isSt: false, stWithheld: false }
 ];
 
+const getExitCstSuggestion = (
+  cstSelected: string,
+  regime: 'simples' | 'normal',
+  hasSt: boolean,
+  isEndCons: boolean,
+  isContrib: boolean,
+  toState: string,
+  userState: string,
+  exitCfop: string
+): { code: string; label: string; explanation: string } => {
+  const cleanCst = cstSelected.replace(/\D/g, '');
+  const selectedOption = CST_OPTIONS.find(o => o.code === cstSelected);
+  const isCsosn = selectedOption?.type === 'csosn';
+
+  // Determine origin digit
+  let originDigit = '0';
+  if (cleanCst.length === 3 && !isCsosn) {
+    originDigit = cleanCst.substring(0, 1);
+  }
+
+  if (regime === 'simples') {
+    if (hasSt) {
+      const code = '500';
+      const codeWithOrigin = originDigit + '500';
+      return {
+        code: codeWithOrigin,
+        label: `CSOSN ${codeWithOrigin} - ICMS cobrado anteriormente por ST (Substituído)`,
+        explanation: `Como sua empresa é optante pelo Simples Nacional e a mercadoria possui Substituição Tributária (ICMS-ST já retido anteriormente), a sua revenda é emitida sob o CSOSN ${codeWithOrigin} (ou simplesmente ${code}), sem destaque de ICMS na nota.`
+      };
+    } else {
+      const code = '102';
+      const codeWithOrigin = originDigit + '102';
+      return {
+        code: codeWithOrigin,
+        label: `CSOSN ${codeWithOrigin} - Tributada sem permissão de crédito`,
+        explanation: `Sua empresa é do Simples Nacional. Para a revenda padrão desta mercadoria sob o regime normal (sem ST), utilize o CSOSN ${codeWithOrigin} (ou simplesmente ${code}).`
+      };
+    }
+  } else {
+    // Regime Normal
+    if (hasSt) {
+      const isExitSubstitute = exitCfop.endsWith('403'); // 5403 ou 6403
+
+      if (isExitSubstitute) {
+        const baseCst = '10';
+        const fullCst = originDigit === '0' ? '10' : originDigit + baseCst;
+        return {
+          code: fullCst,
+          label: `CST ${fullCst} - Tributada e com cobrança de ICMS por ST (Substituto)`,
+          explanation: `Como você está vendendo para fora do Estado para revenda (${toState}) e há incidência de ST na operação, você atuará como SUBSTITUTO TRIBUTÁRIO. Deve emitir com CST ${fullCst} e calcular a retenção do ICMS-ST.`
+        };
+      } else {
+        const baseCst = '60';
+        const fullCst = originDigit === '0' ? '60' : originDigit + baseCst;
+        return {
+          code: fullCst,
+          label: `CST ${fullCst} - ICMS cobrado anteriormente por ST (Substituído)`,
+          explanation: `Como o ICMS-ST já foi retido anteriormente nas etapas anteriores da cadeia, você atua como o SUBSTITUÍDO. Na sua venda (seja para consumidor final ou interna), não há destaque do imposto. Use o CST ${fullCst}, preservando o dígito de origem ${originDigit} da mercadoria estrangeira.`
+        };
+      }
+    } else {
+      // Venda padrão (sem ST)
+      const baseCst = '00';
+      const fullCst = originDigit === '0' ? '00' : originDigit + baseCst;
+      return {
+        code: fullCst,
+        label: `CST ${fullCst} - Tributada integralmente`,
+        explanation: `Sua empresa está sob o Regime Normal. Para esta venda padrão tributada integralmente de mercadoria sem ST, use o CST ${fullCst}.`
+      };
+    }
+  }
+};
+
 const CfopConsultant: React.FC = () => {
   const [userState, setUserState] = useState(() => localStorage.getItem('user_state') || 'MG');
+  const [userRegime, setUserRegime] = useState<'simples' | 'normal'>(() => {
+    return (localStorage.getItem('cfop_user_regime') as 'simples' | 'normal') || 'normal';
+  });
   const [originalCfop, setOriginalCfop] = useState('');
   const [originalCst, setOriginalCst] = useState('60'); // Default to 60 for Substituição Tributária
   const [clientCnpj, setClientCnpj] = useState('');
@@ -105,6 +181,8 @@ const CfopConsultant: React.FC = () => {
 
   const [savedClients, setSavedClients] = useState<SavedClient[]>([]);
   const [isManualEntry, setIsManualEntry] = useState(false);
+  const [editingClientId, setEditingClientId] = useState<string | null>(null);
+  const [editingClientName, setEditingClientName] = useState<string>('');
 
   const [originState, setOriginState] = useState('SP');
   const [destinationState, setDestinationState] = useState('MG');
@@ -118,6 +196,10 @@ const CfopConsultant: React.FC = () => {
   useEffect(() => {
     localStorage.setItem('user_state', userState);
   }, [userState]);
+
+  useEffect(() => {
+    localStorage.setItem('cfop_user_regime', userRegime);
+  }, [userRegime]);
 
   useEffect(() => {
     const savedHistory = localStorage.getItem('cfop_history_v2');
@@ -161,6 +243,9 @@ const CfopConsultant: React.FC = () => {
     const updated = savedClients.filter(c => c.id !== id);
     setSavedClients(updated);
     localStorage.setItem('cfop_saved_clients', JSON.stringify(updated));
+    if (editingClientId === id) {
+      setEditingClientId(null);
+    }
   };
 
   const handleSelectSavedClient = (client: SavedClient) => {
@@ -172,6 +257,34 @@ const CfopConsultant: React.FC = () => {
     setClientCnae(client.cnae || '');
     setIsManualEntry(false);
   };
+
+  const handleSaveEditedName = (id: string) => {
+    if (!editingClientName.trim()) return;
+    const updated = savedClients.map(c => {
+      if (c.id === id) {
+        return { ...c, name: editingClientName.trim() };
+      }
+      return c;
+    });
+    setSavedClients(updated);
+    localStorage.setItem('cfop_saved_clients', JSON.stringify(updated));
+    setEditingClientId(null);
+
+    // Se o cliente atualmente selecionado for este CNPJ, atualiza o nome na tela também
+    const clientToEdit = savedClients.find(c => c.id === id);
+    if (clientToEdit && clientCnpj.replace(/\D/g, '') === clientToEdit.cnpj.replace(/\D/g, '')) {
+      setClientName(editingClientName.trim());
+    }
+  };
+
+  const existingClient = savedClients.find(c => c.cnpj.replace(/\D/g, '') === clientCnpj.replace(/\D/g, ''));
+  const isIdenticalToSaved = existingClient 
+    ? existingClient.name === clientName.trim() && 
+      existingClient.state === destinationState && 
+      existingClient.isContributor === isContributor && 
+      existingClient.isEndConsumer === isEndConsumer &&
+      (existingClient.cnae || '') === (clientCnae || '')
+    : false;
 
   const isAlreadySaved = savedClients.some(c => c.cnpj.replace(/\D/g, '') === clientCnpj.replace(/\D/g, ''));
 
@@ -446,6 +559,9 @@ const CfopConsultant: React.FC = () => {
       const exit = convertCfop(originalCfop, userState, destinationState, false, originalCst, intendedUse, isContributor, isEndConsumer);
       const internalExit = convertCfop(originalCfop, userState, userState, false, originalCst, intendedUse, isContributor, isEndConsumer);
 
+      const hasSt = ['10', '30', '60', '70', '110', '130', '160', '170', '210', '230', '260', '270', '201', '202', '203', '500'].includes(originalCst.replace(/\D/g, ''));
+      const exitCstInfo = getExitCstSuggestion(originalCst, userRegime, hasSt, isEndConsumer, isContributor, destinationState, userState, exit);
+
       const newConsultation: CfopConsultation = {
         id: Date.now().toString(),
         productDescription,
@@ -463,7 +579,11 @@ const CfopConsultant: React.FC = () => {
         intendedUse,
         isContributor,
         isEndConsumer,
-        hasSt: ['10', '30', '60', '70', '110', '130', '160', '170', '210', '230', '260', '270', '201', '202', '203', '500'].includes(originalCst.replace(/\D/g, '')),
+        userRegime,
+        suggestedExitCst: exitCstInfo.code,
+        suggestedExitCstLabel: exitCstInfo.label,
+        suggestedExitCstExplanation: exitCstInfo.explanation,
+        hasSt,
         alerts,
         timestamp: Date.now()
       };
@@ -501,17 +621,38 @@ const CfopConsultant: React.FC = () => {
             <p className="text-slate-500 text-sm mt-1">Defina CFOPs de entrada e saída com precisão baseada em CST, finalidade de compra e CNPJ do cliente.</p>
           </div>
           
-          <div className="flex items-center gap-3 bg-slate-50 p-2 rounded-2xl border border-slate-200">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-2">Meu Estado:</span>
-            <select 
-              value={userState}
-              onChange={(e) => setUserState(e.target.value)}
-              className="bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-sm font-bold text-blue-600 outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
-            >
-              {BRAZIL_STATES.filter(s => s !== 'EX').map(s => (
-                <option key={s} value={s}>{s}</option>
-              ))}
-            </select>
+          <div className="flex flex-wrap items-center gap-3 bg-slate-50 p-2 rounded-2xl border border-slate-200">
+            <div className="flex items-center gap-1.5 border-r border-slate-200 pr-3 mr-1">
+              <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-2">Meu Estado:</span>
+              <select 
+                value={userState}
+                onChange={(e) => setUserState(e.target.value)}
+                className="bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-sm font-bold text-blue-600 outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+              >
+                {BRAZIL_STATES.filter(s => s !== 'EX').map(s => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">Meu Regime:</span>
+              <div className="flex bg-white p-0.5 rounded-xl border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setUserRegime('normal')}
+                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${userRegime === 'normal' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+                >
+                  Regime Normal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUserRegime('simples')}
+                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${userRegime === 'simples' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+                >
+                  Simples Nacional
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -569,27 +710,81 @@ const CfopConsultant: React.FC = () => {
                   <div className="grid grid-cols-1 gap-1.5 max-h-36 overflow-y-auto pr-1">
                     {savedClients.map(client => {
                       const isSelected = clientCnpj.replace(/\D/g, '') === client.cnpj.replace(/\D/g, '');
+                      const isEditingThis = editingClientId === client.id;
                       return (
                         <div 
                           key={client.id}
-                          onClick={() => handleSelectSavedClient(client)}
+                          onClick={() => {
+                            if (!isEditingThis) {
+                              handleSelectSavedClient(client);
+                            }
+                          }}
                           className={`flex items-center justify-between p-2 rounded-lg border text-xs transition-all cursor-pointer ${
                             isSelected 
                               ? 'bg-blue-50/50 border-blue-300 text-blue-900 font-bold' 
                               : 'bg-slate-50/50 border-slate-100 hover:border-slate-300 text-slate-700'
                           }`}
                         >
-                          <div className="flex items-center gap-2 truncate pr-2">
-                            <i className={`fas fa-building ${isSelected ? 'text-blue-600' : 'text-slate-400'} text-[10px]`}></i>
-                            <div className="truncate">
-                              <p className="font-bold truncate leading-tight">{client.name}</p>
-                              <p className="text-[10px] text-slate-400 font-mono font-medium">{client.cnpj}</p>
-                            </div>
+                          <div className="flex items-center gap-2 truncate pr-2 flex-grow">
+                            <i className={`fas fa-building ${isSelected ? 'text-blue-600' : 'text-slate-400'} text-[10px] shrink-0`}></i>
+                            {isEditingThis ? (
+                              <div className="flex items-center gap-1.5 flex-grow">
+                                <input
+                                  type="text"
+                                  value={editingClientName}
+                                  onChange={(e) => setEditingClientName(e.target.value)}
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="px-2 py-1 bg-white border border-slate-300 rounded text-xs font-bold text-slate-800 w-full focus:ring-1 focus:ring-blue-500 outline-none"
+                                  autoFocus
+                                />
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleSaveEditedName(client.id);
+                                  }}
+                                  className="text-emerald-600 hover:text-emerald-700 p-1 cursor-pointer shrink-0"
+                                  title="Salvar"
+                                >
+                                  <i className="fas fa-check text-[11px]"></i>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setEditingClientId(null);
+                                  }}
+                                  className="text-red-500 hover:text-red-600 p-1 cursor-pointer shrink-0"
+                                  title="Cancelar"
+                                >
+                                  <i className="fas fa-times text-[11px]"></i>
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="truncate">
+                                <p className="font-bold truncate leading-tight text-slate-800">{client.name}</p>
+                                <p className="text-[10px] text-slate-400 font-mono font-medium">{client.cnpj}</p>
+                              </div>
+                            )}
                           </div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-1.5 shrink-0">
                             <span className="bg-slate-100 text-slate-600 text-[10px] px-1.5 py-0.5 rounded font-bold font-mono">
                               {client.state}
                             </span>
+                            {!isEditingThis && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setEditingClientId(client.id);
+                                  setEditingClientName(client.name);
+                                }}
+                                className="text-slate-400 hover:text-blue-600 p-1 rounded hover:bg-slate-100 transition-all cursor-pointer"
+                                title="Editar nome"
+                              >
+                                <i className="fas fa-pen text-[9px]"></i>
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={(e) => handleDeleteSavedClient(e, client.id)}
@@ -679,11 +874,19 @@ const CfopConsultant: React.FC = () => {
                   <button
                     type="button"
                     onClick={handleSaveClient}
-                    disabled={!clientName || clientCnpj.replace(/\D/g, '').length !== 14}
-                    className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 shadow-sm mt-2 cursor-pointer"
+                    disabled={!clientName || clientCnpj.replace(/\D/g, '').length !== 14 || isIdenticalToSaved}
+                    className={`w-full py-2.5 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 shadow-sm mt-2 cursor-pointer ${
+                      isIdenticalToSaved
+                        ? 'bg-slate-300 border-slate-400 text-slate-500 cursor-default opacity-60'
+                        : 'bg-emerald-600 hover:bg-emerald-700'
+                    }`}
                   >
-                    <i className="fas fa-save"></i>
-                    {isAlreadySaved ? 'Atualizar Cliente na Memória' : 'Cadastrar na Memória'}
+                    <i className={`fas ${isIdenticalToSaved ? 'fa-check' : 'fa-save'}`}></i>
+                    {isIdenticalToSaved 
+                      ? 'Cliente Salvo na Memória' 
+                      : existingClient 
+                        ? 'Atualizar Cliente na Memória' 
+                        : 'Cadastrar na Memória'}
                   </button>
                 </div>
               ) : (
@@ -717,8 +920,17 @@ const CfopConsultant: React.FC = () => {
                   )}
 
                   {clientName && (
-                    <div className="bg-white p-3.5 rounded-xl border border-slate-200 text-xs space-y-2">
-                      <p className="font-bold text-slate-800 uppercase leading-snug">{clientName}</p>
+                    <div className="bg-white p-3.5 rounded-xl border border-slate-200 text-xs space-y-3">
+                      <div>
+                        <label className="block text-[9px] font-black uppercase tracking-widest text-slate-400 mb-1">Razão Social / Nome do Cliente (Editável)</label>
+                        <input
+                          type="text"
+                          value={clientName}
+                          onChange={(e) => setClientName(e.target.value)}
+                          className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-bold text-slate-800 text-xs"
+                          placeholder="Nome da Empresa"
+                        />
+                      </div>
                       {clientCnae && (
                         <p className="text-slate-500 leading-normal font-medium"><strong className="text-[10px] text-slate-400 uppercase tracking-wider block">Atividade Principal:</strong> {clientCnae}</p>
                       )}
@@ -763,15 +975,19 @@ const CfopConsultant: React.FC = () => {
                       <button
                         type="button"
                         onClick={handleSaveClient}
-                        className={`w-full py-2 px-3 rounded-xl text-xs font-black uppercase tracking-wider transition-all border flex items-center justify-center gap-1.5 mt-2 ${
-                          isAlreadySaved
+                        className={`w-full py-2 px-3 rounded-xl text-xs font-black uppercase tracking-wider transition-all border flex items-center justify-center gap-1.5 mt-2 cursor-pointer ${
+                          isIdenticalToSaved
                             ? 'bg-slate-100 border-slate-200 text-slate-500 cursor-default'
-                            : 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100 shadow-sm cursor-pointer'
+                            : 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100 shadow-sm'
                         }`}
-                        disabled={isAlreadySaved}
+                        disabled={isIdenticalToSaved}
                       >
-                        <i className={`fas ${isAlreadySaved ? 'fa-check text-emerald-500' : 'fa-star text-amber-500 animate-pulse'}`}></i>
-                        {isAlreadySaved ? 'Cliente Salvo na Memória' : 'Salvar nos Clientes Recorrentes'}
+                        <i className={`fas ${isIdenticalToSaved ? 'fa-check text-emerald-500' : 'fa-save text-emerald-600'}`}></i>
+                        {isIdenticalToSaved 
+                          ? 'Cliente Salvo na Memória' 
+                          : existingClient 
+                            ? 'Atualizar nos Clientes Recorrentes' 
+                            : 'Salvar nos Clientes Recorrentes'}
                       </button>
                     </div>
                   )}
@@ -958,25 +1174,55 @@ const CfopConsultant: React.FC = () => {
                 </div>
 
                 {/* Entry Suggestion */}
-                <div className="space-y-2 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm relative">
-                  <button 
-                    onClick={() => copyToClipboard(result.suggestedEntryCfop, 'entry')}
-                    className="absolute top-4 right-4 text-slate-300 hover:text-blue-600 transition-colors cursor-pointer"
-                    title="Copiar CFOP"
-                  >
-                    <i className={`fas ${copiedId === 'entry' ? 'fa-check text-emerald-500' : 'fa-copy'}`}></i>
-                  </button>
-                  <p className="text-[9px] font-black text-blue-600 uppercase tracking-wider">
-                    1. Como escriturar a Entrada (Compra)
-                  </p>
-                  <div className="flex items-baseline gap-3 mt-1">
-                    <span className="text-3xl font-mono font-black text-slate-900">
-                      {result.suggestedEntryCfop}
-                    </span>
-                    <span className="text-xs font-bold text-slate-500">
-                      {CFOP_DESCRIPTIONS[result.suggestedEntryCfop] || 'Código de Entrada'}
-                    </span>
+                <div className="space-y-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm relative">
+                  <div className="flex justify-between items-start">
+                    <p className="text-[9px] font-black text-blue-600 uppercase tracking-wider">
+                      1. Como escriturar a Entrada (Compra)
+                    </p>
                   </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+                    {/* CFOP Block */}
+                    <div className="space-y-1 relative pr-4">
+                      <button 
+                        onClick={() => copyToClipboard(result.suggestedEntryCfop, 'entry')}
+                        className="absolute top-0 right-0 text-slate-300 hover:text-blue-600 transition-colors cursor-pointer"
+                        title="Copiar CFOP"
+                      >
+                        <i className={`fas ${copiedId === 'entry' ? 'fa-check text-emerald-500' : 'fa-copy'}`}></i>
+                      </button>
+                      <p className="text-[9px] font-black uppercase text-slate-400 tracking-wider">CFOP de Entrada</p>
+                      <div className="flex items-baseline gap-2">
+                        <span className="text-3xl font-mono font-black text-slate-900">
+                          {result.suggestedEntryCfop}
+                        </span>
+                      </div>
+                      <p className="text-[11px] font-bold text-slate-500 leading-snug">
+                        {CFOP_DESCRIPTIONS[result.suggestedEntryCfop] || 'Código de Entrada'}
+                      </p>
+                    </div>
+
+                    {/* CST Block */}
+                    <div className="space-y-1 relative pl-0 md:pl-4 border-t md:border-t-0 md:border-l border-slate-100 pt-4 md:pt-0">
+                      <button 
+                        onClick={() => copyToClipboard(result.originalCst || '', 'entry_cst')}
+                        className="absolute top-0 right-0 text-slate-300 hover:text-blue-600 transition-colors cursor-pointer"
+                        title="Copiar CST"
+                      >
+                        <i className={`fas ${copiedId === 'entry_cst' ? 'fa-check text-emerald-500' : 'fa-copy'}`}></i>
+                      </button>
+                      <p className="text-[9px] font-black uppercase text-slate-400 tracking-wider">CST de Entrada (Nota Origem)</p>
+                      <div className="flex items-baseline gap-2">
+                        <span className="text-3xl font-mono font-black text-blue-600">
+                          {result.originalCst}
+                        </span>
+                      </div>
+                      <p className="text-[11px] font-bold text-slate-500 leading-snug">
+                        Situação Tributária do fornecedor
+                      </p>
+                    </div>
+                  </div>
+
                   <p className="text-xs text-slate-600 leading-relaxed font-medium mt-2 pt-2 border-t border-slate-100">
                     {getCfopRationale(result.suggestedEntryCfop, true, result.originalCst || '60', result.intendedUse || 'resale', result.destinationState, result.userState, result.isContributor, result.isEndConsumer)}
                   </p>
@@ -984,28 +1230,71 @@ const CfopConsultant: React.FC = () => {
 
                 {/* Exit Suggestion */}
                 {result.suggestedExitCfop ? (
-                  <div className="space-y-2 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm relative">
-                    <button 
-                      onClick={() => copyToClipboard(result.suggestedExitCfop, 'exit')}
-                      className="absolute top-4 right-4 text-slate-300 hover:text-emerald-600 transition-colors cursor-pointer"
-                      title="Copiar CFOP"
-                    >
-                      <i className={`fas ${copiedId === 'exit' ? 'fa-check text-emerald-500' : 'fa-copy'}`}></i>
-                    </button>
-                    <p className="text-[9px] font-black text-emerald-600 uppercase tracking-wider">
-                      2. Como faturar a Saída (Venda)
-                    </p>
-                    <div className="flex items-baseline gap-3 mt-1">
-                      <span className="text-3xl font-mono font-black text-slate-900">
-                        {result.suggestedExitCfop}
-                      </span>
-                      <span className="text-xs font-bold text-slate-500">
-                        {CFOP_DESCRIPTIONS[result.suggestedExitCfop] || 'Código de Saída'}
-                      </span>
+                  <div className="space-y-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm relative">
+                    <div className="flex justify-between items-start">
+                      <p className="text-[9px] font-black text-emerald-600 uppercase tracking-wider">
+                        2. Como faturar a Saída (Venda)
+                      </p>
                     </div>
-                    <p className="text-xs text-slate-600 leading-relaxed font-medium mt-2 pt-2 border-t border-slate-100">
-                      {getCfopRationale(result.suggestedExitCfop, false, result.originalCst || '60', result.intendedUse || 'resale', result.destinationState, result.userState, result.isContributor, result.isEndConsumer)}
-                    </p>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+                      {/* CFOP Block */}
+                      <div className="space-y-1 relative pr-4">
+                        <button 
+                          onClick={() => copyToClipboard(result.suggestedExitCfop, 'exit')}
+                          className="absolute top-0 right-0 text-slate-300 hover:text-emerald-600 transition-colors cursor-pointer"
+                          title="Copiar CFOP"
+                        >
+                          <i className={`fas ${copiedId === 'exit' ? 'fa-check text-emerald-500' : 'fa-copy'}`}></i>
+                        </button>
+                        <p className="text-[9px] font-black uppercase text-slate-400 tracking-wider">CFOP de Saída</p>
+                        <div className="flex items-baseline gap-2">
+                          <span className="text-3xl font-mono font-black text-slate-900">
+                            {result.suggestedExitCfop}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-bold text-slate-500 leading-snug">
+                          {CFOP_DESCRIPTIONS[result.suggestedExitCfop] || 'Código de Saída'}
+                        </p>
+                      </div>
+
+                      {/* CST / CSOSN Block */}
+                      {result.suggestedExitCst && (
+                        <div className="space-y-1 relative pl-0 md:pl-4 border-t md:border-t-0 md:border-l border-slate-100 pt-4 md:pt-0">
+                          <button 
+                            onClick={() => copyToClipboard(result.suggestedExitCst!, 'exit_cst')}
+                            className="absolute top-0 right-0 text-slate-300 hover:text-emerald-600 transition-colors cursor-pointer"
+                            title="Copiar CST"
+                          >
+                            <i className={`fas ${copiedId === 'exit_cst' ? 'fa-check text-emerald-500' : 'fa-copy'}`}></i>
+                          </button>
+                          <p className="text-[9px] font-black uppercase text-slate-400 tracking-wider">
+                            {result.userRegime === 'simples' ? 'CSOSN de Saída' : 'CST de Saída'}
+                          </p>
+                          <div className="flex items-baseline gap-2">
+                            <span className="text-3xl font-mono font-black text-emerald-600">
+                              {result.suggestedExitCst}
+                            </span>
+                          </div>
+                          <p className="text-[11px] font-bold text-slate-500 leading-snug">
+                            {result.suggestedExitCstLabel?.replace(/^\d+\s*-\s*/, '') || 'Código de Situação Tributária'}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="space-y-2.5 pt-3 border-t border-slate-100 text-xs text-slate-600 leading-relaxed font-medium">
+                      <p>
+                        <strong className="text-slate-800">CFOP: </strong> 
+                        {getCfopRationale(result.suggestedExitCfop, false, result.originalCst || '60', result.intendedUse || 'resale', result.destinationState, result.userState, result.isContributor, result.isEndConsumer)}
+                      </p>
+                      {result.suggestedExitCstExplanation && (
+                        <p className="bg-emerald-50/50 p-2.5 rounded-xl border border-emerald-100 text-[11px]">
+                          <strong className="text-emerald-800">{result.userRegime === 'simples' ? 'CSOSN' : 'CST'}: </strong> 
+                          {result.suggestedExitCstExplanation}
+                        </p>
+                      )}
+                    </div>
                   </div>
                 ) : (
                   <div className="p-4 bg-indigo-50/50 rounded-2xl border border-indigo-100 flex gap-3 items-center">
@@ -1076,6 +1365,7 @@ const CfopConsultant: React.FC = () => {
                   setDestinationState(item.destinationState);
                   setNcmQuery(item.ncm || '');
                   if (item.intendedUse) setIntendedUse(item.intendedUse);
+                  if (item.userRegime) setUserRegime(item.userRegime);
                   setResult(item);
                 }}
                 className="p-4 bg-slate-50 rounded-2xl border border-slate-200 hover:border-blue-500 cursor-pointer transition-all group relative"

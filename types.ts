@@ -66,6 +66,10 @@ export interface CfopConsultation {
   intendedUse?: 'resale' | 'consumption' | 'fixed_asset' | 'industrialization';
   isContributor?: boolean;
   isEndConsumer?: boolean;
+  userRegime?: 'simples' | 'normal';
+  suggestedExitCst?: string;
+  suggestedExitCstLabel?: string;
+  suggestedExitCstExplanation?: string;
   hasSt: boolean;
   alerts: string[];
   timestamp: number;
