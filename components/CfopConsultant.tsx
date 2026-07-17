@@ -68,8 +68,15 @@ const CST_OPTIONS: CstOption[] = [
   
   // Variations with origins
   { code: '100', label: '100 - Estrangeira - Direta (Tributada integralmente)', type: 'cst', isSt: false, stWithheld: false },
+  { code: '110', label: '110 - Estrangeira - Importação direta com cobrança de ICMS por ST (Substituto)', type: 'cst', isSt: true, stWithheld: false },
+  { code: '130', label: '130 - Estrangeira - Importação direta, Isenta/Não tributada com cobrança de ICMS por ST', type: 'cst', isSt: true, stWithheld: false },
+  { code: '160', label: '160 - Estrangeira - Importação direta, com ICMS cobrado anteriormente por ST (Substituído)', type: 'cst', isSt: true, stWithheld: true },
+  { code: '170', label: '170 - Estrangeira - Importação direta, com redução de base e cobrança de ICMS por ST', type: 'cst', isSt: true, stWithheld: false },
   { code: '200', label: '200 - Estrangeira - Adquirida mercado interno (Normal)', type: 'cst', isSt: false, stWithheld: false },
+  { code: '210', label: '210 - Estrangeira - Mercado interno com cobrança de ICMS por ST (Substituto)', type: 'cst', isSt: true, stWithheld: false },
+  { code: '230', label: '230 - Estrangeira - Mercado interno, Isenta/Não tributada com cobrança de ICMS por ST', type: 'cst', isSt: true, stWithheld: false },
   { code: '260', label: '260 - Estrangeira - Mercado interno com ICMS cobrado por ST (Substituído)', type: 'cst', isSt: true, stWithheld: true },
+  { code: '270', label: '270 - Estrangeira - Mercado interno com redução de base e cobrança de ICMS por ST', type: 'cst', isSt: true, stWithheld: false },
   
   // Simples Nacional (CSOSN)
   { code: '101', label: '101 - Simples - Tributada com permissão de crédito', type: 'csosn', isSt: false, stWithheld: false },
@@ -94,6 +101,7 @@ const CfopConsultant: React.FC = () => {
   const [isSearchingCnpj, setIsSearchingCnpj] = useState(false);
   const [cnpjError, setCnpjError] = useState<string | null>(null);
   const [isContributor, setIsContributor] = useState(true);
+  const [isEndConsumer, setIsEndConsumer] = useState(true);
 
   const [savedClients, setSavedClients] = useState<SavedClient[]>([]);
   const [isManualEntry, setIsManualEntry] = useState(false);
@@ -137,6 +145,7 @@ const CfopConsultant: React.FC = () => {
       name: clientName.trim(),
       state: destinationState,
       isContributor,
+      isEndConsumer,
       cnae: clientCnae || undefined,
       timestamp: Date.now()
     };
@@ -159,6 +168,7 @@ const CfopConsultant: React.FC = () => {
     setClientName(client.name);
     setDestinationState(client.state);
     setIsContributor(client.isContributor);
+    setIsEndConsumer(!!client.isEndConsumer);
     setClientCnae(client.cnae || '');
     setIsManualEntry(false);
   };
@@ -272,13 +282,15 @@ const CfopConsultant: React.FC = () => {
     toState: string,
     isEntry: boolean,
     cstSelected: string,
-    use: 'resale' | 'consumption' | 'fixed_asset' | 'industrialization'
+    use: 'resale' | 'consumption' | 'fixed_asset' | 'industrialization',
+    isContrib: boolean = true,
+    isEndCons: boolean = false
   ): string => {
     if (!cfop || cfop.length < 4) return '';
     
     const cleanCst = cstSelected.replace(/\D/g, '');
-    const isStWithheld = ['60', '260', '500'].includes(cleanCst);
-    const hasSt = isStWithheld || ['10', '30', '70', '201', '202', '203', '210', '230', '270'].includes(cleanCst);
+    const isStWithheld = ['60', '160', '260', '500'].includes(cleanCst);
+    const hasSt = isStWithheld || ['10', '30', '70', '110', '130', '170', '201', '202', '203', '210', '230', '270'].includes(cleanCst);
 
     if (isEntry) {
       let prefix = '1';
@@ -313,10 +325,24 @@ const CfopConsultant: React.FC = () => {
       
       // Default: Resale
       if (hasSt) {
+        // Selling to a non-taxpayer (Não Contribuinte), which is always an end consumer
+        if (!isContrib) {
+          return toState === userState ? '5405' : '6108'; // Interstate to non-taxpayer is 6108
+        }
+
+        // Selling to a taxpayer (Contribuinte) who is an End Consumer (Consumidor Final)
+        if (isEndCons) {
+          return toState === userState ? '5405' : '6404'; // Interstate to taxpayer end consumer of ST is 6404
+        }
+
         if (isStWithheld) {
           return toState === userState ? '5405' : '6404';
         }
         return toState === userState ? '5403' : '6403';
+      }
+      
+      if (!isContrib && toState !== userState) {
+        return '6108'; // Venda para não contribuinte interestadual sem ST
       }
       return prefix + '102'; // returns e.g. 5102/6102
     }
@@ -328,12 +354,14 @@ const CfopConsultant: React.FC = () => {
     cst: string,
     use: 'resale' | 'consumption' | 'fixed_asset' | 'industrialization',
     toState: string,
-    userState: string
+    userState: string,
+    isContrib: boolean = true,
+    isEndCons: boolean = false
   ): string => {
     if (!cfop) return '';
     const cleanCst = cst.replace(/\D/g, '');
-    const isStWithheld = ['60', '260', '500'].includes(cleanCst);
-    const hasSt = isStWithheld || ['10', '30', '70', '201', '202', '203', '210', '230', '270'].includes(cleanCst);
+    const isStWithheld = ['60', '160', '260', '500'].includes(cleanCst);
+    const hasSt = isStWithheld || ['10', '30', '70', '110', '130', '170', '201', '202', '203', '210', '230', '270'].includes(cleanCst);
 
     if (isEntry) {
       if (use === 'consumption') {
@@ -365,11 +393,27 @@ const CfopConsultant: React.FC = () => {
       
       // resale (comercialização)
       if (hasSt) {
+        if (!isContrib) {
+          if (toState === userState) {
+            return `Venda interna de mercadoria com ST destinada a Não Contribuinte (Consumidor Final). O imposto já foi retido anteriormente nas etapas anteriores. Use o CFOP ${cfop}.`;
+          } else {
+            return `Venda interestadual destinada a Não Contribuinte (Consumidor Final). Como não há cadeia subsequente e o destinatário não é contribuinte do ICMS, usa-se o CFOP ${cfop}, com o recolhimento do DIFAL conforme a EC 87/15.`;
+          }
+        }
+
+        if (isEndCons) {
+          if (toState === userState) {
+            return `Como você adquiriu a mercadoria com ICMS-ST já recolhido anteriormente e está revendendo internamente para um Contribuinte que atuará como Consumidor Final, use o CFOP ${cfop} (Substituído).`;
+          } else {
+            return `Venda interestadual para Contribuinte do ICMS que utilizará a mercadoria como Consumidor Final (Uso/Consumo ou Ativo). Por ser Consumidor Final, não haverá nova comercialização subsequente, portanto você não atua como substituto tributário (não recolhe ST sob o 6403), faturando como substituído sob o CFOP ${cfop}, podendo incidir o DIFAL-ST conforme acordo entre os Estados.`;
+          }
+        }
+
         if (isStWithheld) {
           if (toState === userState) {
             return `Como você adquiriu a mercadoria com ICMS-ST já recolhido anteriormente (CST ${cst}) e está revendendo dentro do seu Estado, você é o SUBSTITUÍDO. A sua venda interna NÃO gera novo débito de ICMS próprio nem de ST. Use o CFOP ${cfop} para faturar.`;
           } else {
-            return `Venda interestadual de mercadoria que teve o imposto retido anteriormente. Se houver Convênio/Protocolo com o estado de destino (${toState}), você poderá ter que reter a ST novamente usando CFOP 6403, caso contrário use o CFOP ${cfop} (ou 6102 se não-contribuinte).`;
+            return `Venda interestadual de mercadoria que teve o imposto retido anteriormente. Sendo destinada a revendedor/contribuinte, se houver Convênio/Protocolo com o estado de destino (${toState}), você poderá ter que reter a ST novamente usando CFOP 6403, caso contrário use o CFOP ${cfop}.`;
           }
         } else {
           return `Venda de mercadoria com ST onde você é o responsável pela retenção do imposto (Substituto Tributário) na saída. Use o CFOP ${cfop}.`;
@@ -399,8 +443,8 @@ const CfopConsultant: React.FC = () => {
       }
 
       const entry = convertCfop(originalCfop, originState, userState, true, originalCst, intendedUse);
-      const exit = convertCfop(originalCfop, userState, destinationState, false, originalCst, intendedUse);
-      const internalExit = convertCfop(originalCfop, userState, userState, false, originalCst, intendedUse);
+      const exit = convertCfop(originalCfop, userState, destinationState, false, originalCst, intendedUse, isContributor, isEndConsumer);
+      const internalExit = convertCfop(originalCfop, userState, userState, false, originalCst, intendedUse, isContributor, isEndConsumer);
 
       const newConsultation: CfopConsultation = {
         id: Date.now().toString(),
@@ -417,7 +461,9 @@ const CfopConsultant: React.FC = () => {
         suggestedExitCfop: exit,
         suggestedInternalExitCfop: internalExit,
         intendedUse,
-        hasSt: ['10', '30', '60', '70', '260', '201', '202', '203', '500'].includes(originalCst.replace(/\D/g, '')),
+        isContributor,
+        isEndConsumer,
+        hasSt: ['10', '30', '60', '70', '110', '130', '160', '170', '210', '230', '260', '270', '201', '202', '203', '500'].includes(originalCst.replace(/\D/g, '')),
         alerts,
         timestamp: Date.now()
       };
@@ -585,13 +631,13 @@ const CfopConsultant: React.FC = () => {
                       className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition-all text-sm font-bold"
                     />
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-3 gap-2">
                     <div>
                       <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">UF Destino</label>
                       <select 
                         value={destinationState}
                         onChange={(e) => setDestinationState(e.target.value)}
-                        className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-sm font-bold cursor-pointer"
+                        className="w-full px-2 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-xs font-bold cursor-pointer"
                       >
                         {BRAZIL_STATES.map(s => (
                           <option key={s} value={s}>{s}</option>
@@ -599,8 +645,8 @@ const CfopConsultant: React.FC = () => {
                       </select>
                     </div>
                     <div>
-                      <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">Contribuinte ICMS</label>
-                      <div className="flex items-center gap-1.5 mt-2.5">
+                      <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">Contribuinte</label>
+                      <div className="flex items-center gap-1 mt-2">
                         <input 
                           type="checkbox" 
                           id="contrib_manual" 
@@ -608,8 +654,23 @@ const CfopConsultant: React.FC = () => {
                           onChange={(e) => setIsContributor(e.target.checked)}
                           className="rounded text-blue-600 focus:ring-blue-500 cursor-pointer"
                         />
-                        <label htmlFor="contrib_manual" className="font-bold text-slate-700 cursor-pointer text-[11px] select-none">
-                          {isContributor ? 'Sim (Contribuinte)' : 'Não (Uso/Serviço)'}
+                        <label htmlFor="contrib_manual" className="font-bold text-slate-700 cursor-pointer text-[10px] select-none">
+                          {isContributor ? 'Sim' : 'Não'}
+                        </label>
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">Cons. Final</label>
+                      <div className="flex items-center gap-1 mt-2">
+                        <input 
+                          type="checkbox" 
+                          id="end_consumer_manual" 
+                          checked={isEndConsumer}
+                          onChange={(e) => setIsEndConsumer(e.target.checked)}
+                          className="rounded text-blue-600 focus:ring-blue-500 cursor-pointer"
+                        />
+                        <label htmlFor="end_consumer_manual" className="font-bold text-slate-700 cursor-pointer text-[10px] select-none">
+                          {isEndConsumer ? 'Sim' : 'Não'}
                         </label>
                       </div>
                     </div>
@@ -661,10 +722,10 @@ const CfopConsultant: React.FC = () => {
                       {clientCnae && (
                         <p className="text-slate-500 leading-normal font-medium"><strong className="text-[10px] text-slate-400 uppercase tracking-wider block">Atividade Principal:</strong> {clientCnae}</p>
                       )}
-                      <div className="flex gap-4 pt-1.5 border-t border-slate-100">
+                      <div className="flex flex-wrap gap-x-6 gap-y-2 pt-1.5 border-t border-slate-100">
                         <div>
                           <span className="text-[9px] text-slate-400 font-bold block uppercase tracking-wider">Estado</span>
-                          <span className="font-mono font-bold text-blue-600">{destinationState}</span>
+                          <span className="font-mono font-bold text-blue-600 text-sm">{destinationState}</span>
                         </div>
                         <div>
                           <span className="text-[9px] text-slate-400 font-bold block uppercase tracking-wider">Contribuição ICMS</span>
@@ -676,8 +737,23 @@ const CfopConsultant: React.FC = () => {
                               onChange={(e) => setIsContributor(e.target.checked)}
                               className="rounded text-blue-600 focus:ring-blue-500 cursor-pointer"
                             />
-                            <label htmlFor="contrib" className="font-bold text-slate-700 cursor-pointer text-[11px] select-none">
-                              {isContributor ? 'Sim (Contribuinte)' : 'Não (Uso/Serviço)'}
+                            <label htmlFor="contrib" className="font-bold text-slate-700 cursor-pointer text-[10px] select-none">
+                              {isContributor ? 'Contribuinte' : 'Não Contribuinte'}
+                            </label>
+                          </div>
+                        </div>
+                        <div>
+                          <span className="text-[9px] text-slate-400 font-bold block uppercase tracking-wider">Destinatário</span>
+                          <div className="flex items-center gap-1.5 mt-0.5">
+                            <input 
+                              type="checkbox" 
+                              id="end_consumer_lookup" 
+                              checked={isEndConsumer}
+                              onChange={(e) => setIsEndConsumer(e.target.checked)}
+                              className="rounded text-blue-600 focus:ring-blue-500 cursor-pointer"
+                            />
+                            <label htmlFor="end_consumer_lookup" className="font-bold text-slate-700 cursor-pointer text-[10px] select-none">
+                              {isEndConsumer ? 'Consumidor Final' : 'Revendedor/Produtor'}
                             </label>
                           </div>
                         </div>
@@ -902,7 +978,7 @@ const CfopConsultant: React.FC = () => {
                     </span>
                   </div>
                   <p className="text-xs text-slate-600 leading-relaxed font-medium mt-2 pt-2 border-t border-slate-100">
-                    {getCfopRationale(result.suggestedEntryCfop, true, result.originalCst || '60', result.intendedUse || 'resale', result.destinationState, result.userState)}
+                    {getCfopRationale(result.suggestedEntryCfop, true, result.originalCst || '60', result.intendedUse || 'resale', result.destinationState, result.userState, result.isContributor, result.isEndConsumer)}
                   </p>
                 </div>
 
@@ -928,7 +1004,7 @@ const CfopConsultant: React.FC = () => {
                       </span>
                     </div>
                     <p className="text-xs text-slate-600 leading-relaxed font-medium mt-2 pt-2 border-t border-slate-100">
-                      {getCfopRationale(result.suggestedExitCfop, false, result.originalCst || '60', result.intendedUse || 'resale', result.destinationState, result.userState)}
+                      {getCfopRationale(result.suggestedExitCfop, false, result.originalCst || '60', result.intendedUse || 'resale', result.destinationState, result.userState, result.isContributor, result.isEndConsumer)}
                     </p>
                   </div>
                 ) : (

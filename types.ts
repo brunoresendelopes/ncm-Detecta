@@ -64,6 +64,8 @@ export interface CfopConsultation {
   suggestedExitCfop: string;
   suggestedInternalExitCfop?: string;
   intendedUse?: 'resale' | 'consumption' | 'fixed_asset' | 'industrialization';
+  isContributor?: boolean;
+  isEndConsumer?: boolean;
   hasSt: boolean;
   alerts: string[];
   timestamp: number;
@@ -131,6 +133,7 @@ export interface SavedClient {
   name: string;
   state: string;
   isContributor: boolean;
+  isEndConsumer?: boolean;
   cnae?: string;
   timestamp: number;
 }

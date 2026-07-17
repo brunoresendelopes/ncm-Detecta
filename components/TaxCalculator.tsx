@@ -19,7 +19,7 @@ const TaxCalculator: React.FC<TaxCalculatorProps> = ({ ncm }) => {
   // Localização e Operação
   const [origin, setOrigin] = useState('SP');
   const [destination, setDestination] = useState('SP');
-  const [isFinalConsumer, setIsFinalConsumer] = useState(false);
+  const [isFinalConsumer, setIsFinalConsumer] = useState(true);
   const [isTaxpayer, setIsTaxpayer] = useState(true);
   
   // Formação de Preço
