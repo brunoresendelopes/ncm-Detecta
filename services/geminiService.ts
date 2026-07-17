@@ -10,7 +10,7 @@ const NCM_SCHEMA = {
       code: { type: Type.STRING, description: "Código NCM formatado (ex: 8517.12.00)" },
       description: { type: Type.STRING, description: "Descrição oficial da Nomenclatura" },
       sector: { type: Type.STRING, description: "Setor comercial/industrial geral" },
-      cest: { type: Type.STRING, description: "Código CEST correspondente ao NCM, se aplicável" },
+      cest: { type: Type.STRING, description: "Códigos CEST correspondentes ao NCM, separados por vírgula se houver mais de um" },
       taxes: {
         type: Type.OBJECT,
         properties: {

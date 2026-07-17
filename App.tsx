@@ -58,6 +58,7 @@ const App: React.FC = () => {
     const cleanTerm = searchTerm.trim();
     if (!cleanTerm) return;
 
+    setResults([]); // Clear previous results immediately
     setLoading(true);
     setError(null);
     setView(ViewMode.SEARCH);
@@ -71,8 +72,12 @@ const App: React.FC = () => {
       setHistory(newHistory);
 
       const data = await searchNcm(cleanTerm);
-      setResults(data);
-      if (data.length === 0) {
+      
+      // Sort by relevance if available
+      const sortedData = [...data].sort((a, b) => (b.relevance || 0) - (a.relevance || 0));
+      
+      setResults(sortedData);
+      if (sortedData.length === 0) {
         setError("Não encontramos resultados para este termo. Tente descrever o produto de forma diferente.");
       }
     } catch (err: any) {
@@ -90,8 +95,7 @@ const App: React.FC = () => {
   };
 
   const handleFiscalResults = (data: NcmData[]) => {
-    setResults(data);
-    setView(ViewMode.SEARCH);
+    // This is now handled locally in FiscalTools
   };
 
   const checkUpdates = async () => {
@@ -143,7 +147,7 @@ const App: React.FC = () => {
       <header className="md:hidden bg-slate-900 text-white p-4 flex items-center justify-between z-30 shadow-lg shrink-0">
         <div onClick={resetApp} className="flex items-center gap-3 cursor-pointer">
           <div className="w-8 h-8 bg-white rounded-lg p-1">
-            <img src="https://static.wixstatic.com/media/b51f66_1df9a8c2938844ecb9b434875a6f5c2c~mv2.jpg/v1/fill/w_448,h_282,al_c,q_80,usm_0.66_1.00_0.01,enc_avif,quality_auto/Logomarca%20-%20Gravelux%20-%20letra%20Azul.jpg" alt="Logo" className="w-full h-full object-contain" />
+            <img src="https://www.dropbox.com/scl/fi/dhouz5gxyaebkmjws4mmy/Logo.jpg?rlkey=n4bj15wc5znf939k1l5j3p7z3&st=w8pnp6sz&raw=1" alt="Logo" className="w-full h-full object-contain" />
           </div>
           <span className="font-black text-xs uppercase tracking-widest">Gravelux NCM</span>
         </div>
@@ -168,7 +172,7 @@ const App: React.FC = () => {
       `}>
         <div onClick={resetApp} className="mb-8 group cursor-pointer hidden md:block">
           <div className="relative overflow-hidden rounded-xl bg-white p-1 border border-white/10 group-hover:border-blue-500/50 transition-all duration-300 shadow-lg">
-            <img src="https://static.wixstatic.com/media/b51f66_1df9a8c2938844ecb9b434875a6f5c2c~mv2.jpg/v1/fill/w_448,h_282,al_c,q_80,usm_0.66_1.00_0.01,enc_avif,quality_auto/Logomarca%20-%20Gravelux%20-%20letra%20Azul.jpg" alt="Gravelux Logo" className="w-full h-auto rounded-lg" />
+            <img src="https://www.dropbox.com/scl/fi/dhouz5gxyaebkmjws4mmy/Logo.jpg?rlkey=n4bj15wc5znf939k1l5j3p7z3&st=w8pnp6sz&raw=1" alt="Gravelux Logo" className="w-full h-auto rounded-lg" />
           </div>
           <div className="mt-3 flex items-center justify-between px-1">
             <span className="text-[10px] font-black text-slate-500 tracking-widest uppercase">Inteligência Fiscal</span>
@@ -188,7 +192,7 @@ const App: React.FC = () => {
           </li>
           <li>
             <button onClick={() => { setView(ViewMode.CFOP); setIsSidebarOpen(false); }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-colors font-bold text-sm ${view === ViewMode.CFOP ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/20' : 'hover:bg-slate-800'}`}>
-              <i className="fas fa-exchange-alt"></i> Consultor de CFOP
+              <i className="fas fa-exchange-alt"></i> Consultor de CFOP 2.0
             </button>
           </li>
           <li>
@@ -242,7 +246,12 @@ const App: React.FC = () => {
 
         <div className="max-w-7xl mx-auto pb-20">
           {view === ViewMode.TOOLS && (
-            <FiscalTools onResults={handleFiscalResults} />
+            <FiscalTools 
+              onResults={handleFiscalResults} 
+              onSelectNcm={handleSelectNcm}
+              favorites={favorites}
+              onToggleFavorite={toggleFavorite}
+            />
           )}
 
           {view === ViewMode.CFOP && (
@@ -269,8 +278,15 @@ const App: React.FC = () => {
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 animate-in fade-in duration-500">
-                {results.map(ncm => (
-                  <NcmCard key={ncm.code} ncm={ncm} onSelect={handleSelectNcm} isFavorite={favorites.some(f => f.code === ncm.code)} onToggleFavorite={toggleFavorite} />
+                {results.map((ncm, index) => (
+                  <NcmCard 
+                    key={ncm.code} 
+                    ncm={ncm} 
+                    onSelect={handleSelectNcm} 
+                    isFavorite={favorites.some(f => f.code === ncm.code)} 
+                    onToggleFavorite={toggleFavorite}
+                    isBestMatch={index === 0 && results.length > 1 && (ncm.relevance || 0) > 0.7}
+                  />
                 ))}
                 {results.length === 0 && query && (
                   <div className="col-span-full py-20 text-center bg-white rounded-3xl border border-slate-100 shadow-sm">
@@ -303,8 +319,12 @@ const App: React.FC = () => {
                           </div>
                         )}
                         {selectedNcm.cest && (
-                          <div className="bg-emerald-600 text-white px-3 py-1 rounded text-[10px] font-black uppercase tracking-widest w-fit">
-                            CEST: {selectedNcm.cest}
+                          <div className="flex flex-wrap gap-2">
+                            {selectedNcm.cest.split(',').map((c, i) => (
+                              <div key={i} className="bg-emerald-600 text-white px-3 py-1 rounded text-[10px] font-black uppercase tracking-widest w-fit">
+                                CEST: {c.trim()}
+                              </div>
+                            ))}
                           </div>
                         )}
                       </div>

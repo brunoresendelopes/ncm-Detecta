@@ -8,17 +8,24 @@ interface NcmCardProps {
   isFavorite: boolean;
   onToggleFavorite: (e: React.MouseEvent, ncm: NcmData) => void;
   updateNote?: string;
+  isBestMatch?: boolean;
 }
 
-const NcmCard: React.FC<NcmCardProps> = ({ ncm, onSelect, isFavorite, onToggleFavorite, updateNote }) => {
+const NcmCard: React.FC<NcmCardProps> = ({ ncm, onSelect, isFavorite, onToggleFavorite, updateNote, isBestMatch }) => {
   return (
     <div 
       onClick={() => onSelect(ncm)}
-      className={`bg-white p-4 rounded-xl border shadow-sm hover:shadow-md transition-all cursor-pointer group flex flex-col h-full relative ${ncm.isObsolete ? 'border-red-200 bg-red-50/30' : 'border-slate-200'} ${updateNote ? 'ring-2 ring-amber-400' : ''}`}
+      className={`bg-white p-4 rounded-xl border shadow-sm hover:shadow-md transition-all cursor-pointer group flex flex-col h-full relative ${ncm.isObsolete ? 'border-red-200 bg-red-50/30' : 'border-slate-200'} ${isBestMatch ? 'ring-2 ring-blue-500' : ''} ${updateNote ? 'ring-2 ring-amber-500' : ''}`}
     >
       {updateNote && (
         <div className="absolute -top-2 -right-2 bg-amber-500 text-white text-[9px] px-2 py-1 rounded-full font-black uppercase shadow-lg z-10 animate-bounce">
           Atualizado
+        </div>
+      )}
+
+      {isBestMatch && !updateNote && (
+        <div className="absolute -top-2 -left-2 bg-blue-600 text-white text-[9px] px-2 py-1 rounded-full font-black uppercase shadow-lg z-10">
+          Melhor Correspondência
         </div>
       )}
 
@@ -34,9 +41,13 @@ const NcmCard: React.FC<NcmCardProps> = ({ ncm, onSelect, isFavorite, onToggleFa
               </span>
             )}
             {ncm.cest && (
-              <span className="text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-bold uppercase tracking-tighter w-fit border border-emerald-200">
-                CEST: {ncm.cest}
-              </span>
+              <div className="flex flex-wrap gap-1">
+                {ncm.cest.split(',').map((c, i) => (
+                  <span key={i} className="text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-bold uppercase tracking-tighter w-fit border border-emerald-200">
+                    CEST: {c.trim()}
+                  </span>
+                ))}
+              </div>
             )}
           </div>
         </div>

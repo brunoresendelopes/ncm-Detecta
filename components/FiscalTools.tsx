@@ -2,14 +2,20 @@
 import React, { useState } from 'react';
 import { analyzeDocument, classifyProduct } from '../services/geminiService';
 import { NcmData, ProductClassificationInput } from '../types';
+import NcmCard from './NcmCard';
 
 interface FiscalToolsProps {
   onResults: (data: NcmData[]) => void;
+  onSelectNcm: (ncm: NcmData) => void;
+  favorites: NcmData[];
+  onToggleFavorite: (e: React.MouseEvent, ncm: NcmData) => void;
 }
 
-const FiscalTools: React.FC<FiscalToolsProps> = ({ onResults }) => {
+const FiscalTools: React.FC<FiscalToolsProps> = ({ onResults, onSelectNcm, favorites, onToggleFavorite }) => {
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<'key' | 'xml' | 'classify'>('classify');
+  const [results, setResults] = useState<NcmData[]>([]);
+  const [error, setError] = useState<string | null>(null);
   
   // States for different modes
   const [nfKey, setNfKey] = useState('');
@@ -22,19 +28,26 @@ const FiscalTools: React.FC<FiscalToolsProps> = ({ onResults }) => {
 
   const handleProcess = async () => {
     setLoading(true);
+    setError(null);
+    setResults([]);
     try {
-      let results: NcmData[] = [];
+      let data: NcmData[] = [];
       if (activeTab === 'classify') {
-        results = await classifyProduct(productInput);
+        data = await classifyProduct(productInput);
       } else {
-        results = await analyzeDocument(
+        data = await analyzeDocument(
           activeTab === 'xml' ? xmlContent : undefined, 
           activeTab === 'key' ? nfKey : undefined
         );
       }
-      onResults(results);
+      
+      if (data.length === 0) {
+        setError("Não foi possível identificar NCMs com estes dados. Tente fornecer mais detalhes.");
+      } else {
+        setResults(data);
+      }
     } catch (error) {
-      alert("Erro ao processar. Verifique os dados e tente novamente.");
+      setError("Erro ao processar. Verifique os dados e tente novamente.");
     } finally {
       setLoading(false);
     }
@@ -176,6 +189,38 @@ const FiscalTools: React.FC<FiscalToolsProps> = ({ onResults }) => {
           )}
         </button>
       </div>
+
+      {/* Local Results Section */}
+      {loading ? (
+        <div className="flex flex-col items-center justify-center py-12 text-slate-400 bg-white rounded-3xl border border-slate-100 shadow-sm">
+          <div className="w-12 h-12 border-4 border-blue-600/20 border-t-blue-600 rounded-full animate-spin mb-4"></div>
+          <p className="font-bold text-slate-600">Processando inteligência fiscal...</p>
+        </div>
+      ) : error ? (
+        <div className="p-8 text-center bg-white rounded-3xl border border-red-100 shadow-sm">
+          <i className="fas fa-exclamation-circle text-red-500 text-3xl mb-3"></i>
+          <p className="text-slate-600 font-medium">{error}</p>
+        </div>
+      ) : results.length > 0 && (
+        <div className="space-y-4 animate-in fade-in slide-in-from-top-4 duration-500">
+          <div className="flex items-center justify-between px-2">
+            <h3 className="text-sm font-black text-slate-400 uppercase tracking-widest">Resultados Sugeridos</h3>
+            <button onClick={() => setResults([])} className="text-[10px] font-bold text-red-500 uppercase hover:underline">Limpar Resultados</button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {results.map((ncm, index) => (
+              <NcmCard 
+                key={ncm.code} 
+                ncm={ncm} 
+                onSelect={onSelectNcm} 
+                isFavorite={favorites.some(f => f.code === ncm.code)} 
+                onToggleFavorite={onToggleFavorite}
+                isBestMatch={index === 0 && results.length > 1 && (ncm.relevance || 0) > 0.7}
+              />
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4">
         <div className="p-5 bg-white border border-slate-200 rounded-3xl flex items-center gap-4">

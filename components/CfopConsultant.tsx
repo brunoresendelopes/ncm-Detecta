@@ -1,31 +1,108 @@
-
 import React, { useState, useEffect } from 'react';
-import { CfopConsultation, NcmData, BRAZIL_STATES } from '../types';
+import { CfopConsultation, NcmData, BRAZIL_STATES, SavedClient } from '../types';
 import { searchNcm } from '../services/geminiService';
 
 const CFOP_DESCRIPTIONS: Record<string, string> = {
+  // Entrada Normal
   '1102': 'Compra para comercialização (Dentro do Estado)',
   '2102': 'Compra para comercialização (De outro Estado)',
   '3102': 'Compra para comercialização (Do Exterior)',
-  '1403': 'Compra para comercialização em operação com mercadoria sujeita ao regime de substituição tributária (Dentro do Estado)',
-  '2403': 'Compra para comercialização em operação com mercadoria sujeita ao regime de substituição tributária (De outro Estado)',
+  // Entrada ST
+  '1403': 'Compra para comercialização de mercadoria sujeita a ST (Dentro do Estado)',
+  '2403': 'Compra para comercialização de mercadoria sujeita a ST (De outro Estado)',
+  // Entrada Uso/Consumo
+  '1556': 'Compra de material para uso ou consumo (Dentro do Estado)',
+  '2556': 'Compra de material para uso ou consumo (De outro Estado)',
+  '1407': 'Compra de mercadoria para uso ou consumo sujeita a ST (Dentro do Estado)',
+  '2407': 'Compra de mercadoria para uso ou consumo sujeita a ST (De outro Estado)',
+  // Entrada Ativo
+  '1551': 'Compra de bem para o ativo imobilizado (Dentro do Estado)',
+  '2551': 'Compra de bem para o ativo imobilizado (De outro Estado)',
+  '1406': 'Compra de bem para o ativo imobilizado sujeita a ST (Dentro do Estado)',
+  '2406': 'Compra de bem para o ativo imobilizado sujeita a ST (De outro Estado)',
+  // Entrada Industrialização
+  '1101': 'Compra para industrialização (Dentro do Estado)',
+  '2101': 'Compra para industrialização (De outro Estado)',
+  '1401': 'Compra para industrialização de mercadoria sujeita a ST (Dentro do Estado)',
+  '2401': 'Compra para industrialização de mercadoria sujeita a ST (De outro Estado)',
+  
+  // Saída Produção Normal
+  '5101': 'Venda de produção do estabelecimento (Dentro do Estado)',
+  '6101': 'Venda de produção do estabelecimento (Para outro Estado)',
+  '7101': 'Venda de produção do estabelecimento (Para o Exterior)',
+  // Saída Produção ST
+  '5401': 'Venda de produção sujeita a ST, como contribuinte substituto (Dentro do Estado)',
+  '6401': 'Venda de produção sujeita a ST, como contribuinte substituto (Para outro Estado)',
+  
+  // Saída Comercialização Normal
   '5102': 'Venda de mercadoria adquirida ou recebida de terceiros (Dentro do Estado)',
   '6102': 'Venda de mercadoria adquirida ou recebida de terceiros (Para outro Estado)',
-  '7102': 'Venda de mercadoria adquirida ou recebida de terceiros (Para o Exterior)',
-  '5403': 'Venda de mercadoria adquirida ou recebida de terceiros em operação com mercadoria sujeita ao regime de substituição tributária, na condição de contribuinte substituto (Dentro do Estado)',
-  '6403': 'Venda de mercadoria adquirida ou recebida de terceiros em operação com mercadoria sujeita ao regime de substituição tributária, na condição de contribuinte substituto (Para outro Estado)',
-  '5405': 'Venda de mercadoria adquirida ou recebida de terceiros em operação com mercadoria sujeita ao regime de substituição tributária, na condição de contribuinte substituído (Dentro do Estado)',
+  '7102': 'Venda de mercadoria de terceiros (Para o Exterior)',
+  // Saída Comercialização ST
+  '5403': 'Venda de mercadoria adquirida ou recebida de terceiros sujeita a ST, como substituto (Dentro do Estado)',
+  '6403': 'Venda de mercadoria adquirida ou recebida de terceiros sujeita a ST, como substituto (Para outro Estado)',
+  '5405': 'Venda de mercadoria adquirida de terceiros sujeita a ST, como substituído (Dentro do Estado)',
+  '6404': 'Venda de mercadoria sujeita a ST, cujo imposto já tenha sido retido anteriormente (Para outro Estado)',
 };
+
+interface CstOption {
+  code: string;
+  label: string;
+  type: 'cst' | 'csosn';
+  isSt: boolean;
+  stWithheld: boolean;
+}
+
+const CST_OPTIONS: CstOption[] = [
+  // Regime Normal (CST)
+  { code: '00', label: '00 - Tributada integralmente (Normal)', type: 'cst', isSt: false, stWithheld: false },
+  { code: '10', label: '10 - Tributada e com cobrança de ICMS por ST (Substituto)', type: 'cst', isSt: true, stWithheld: false },
+  { code: '20', label: '20 - Com redução de base de cálculo', type: 'cst', isSt: false, stWithheld: false },
+  { code: '30', label: '30 - Isenta/Não tributada com cobrança de ICMS por ST', type: 'cst', isSt: true, stWithheld: false },
+  { code: '40', label: '40 - Isenta', type: 'cst', isSt: false, stWithheld: false },
+  { code: '41', label: '41 - Não tributada', type: 'cst', isSt: false, stWithheld: false },
+  { code: '50', label: '50 - Suspensão', type: 'cst', isSt: false, stWithheld: false },
+  { code: '60', label: '60 - ICMS cobrado anteriormente por ST (Substituído)', type: 'cst', isSt: true, stWithheld: true },
+  { code: '70', label: '70 - Com redução de base de cálculo e cobrança de ICMS por ST', type: 'cst', isSt: true, stWithheld: false },
+  { code: '90', label: '90 - Outros', type: 'cst', isSt: false, stWithheld: false },
+  
+  // Variations with origins
+  { code: '100', label: '100 - Estrangeira - Direta (Tributada integralmente)', type: 'cst', isSt: false, stWithheld: false },
+  { code: '200', label: '200 - Estrangeira - Adquirida mercado interno (Normal)', type: 'cst', isSt: false, stWithheld: false },
+  { code: '260', label: '260 - Estrangeira - Mercado interno com ICMS cobrado por ST (Substituído)', type: 'cst', isSt: true, stWithheld: true },
+  
+  // Simples Nacional (CSOSN)
+  { code: '101', label: '101 - Simples - Tributada com permissão de crédito', type: 'csosn', isSt: false, stWithheld: false },
+  { code: '102', label: '102 - Simples - Tributada sem permissão de crédito', type: 'csosn', isSt: false, stWithheld: false },
+  { code: '103', label: '103 - Simples - Isenta de ICMS', type: 'csosn', isSt: false, stWithheld: false },
+  { code: '201', label: '201 - Simples - Com permissão de crédito e cobrança de ICMS por ST', type: 'csosn', isSt: true, stWithheld: false },
+  { code: '202', label: '202 - Simples - Sem permissão de crédito e cobrança de ICMS por ST', type: 'csosn', isSt: true, stWithheld: false },
+  { code: '203', label: '203 - Simples - Isenta/Não tributada com cobrança de ICMS por ST', type: 'csosn', isSt: true, stWithheld: false },
+  { code: '300', label: '300 - Simples - Imune', type: 'csosn', isSt: false, stWithheld: false },
+  { code: '400', label: '400 - Simples - Não tributada', type: 'csosn', isSt: false, stWithheld: false },
+  { code: '500', label: '500 - Simples - ICMS cobrado anteriormente por ST (Substituído)', type: 'csosn', isSt: true, stWithheld: true },
+  { code: '900', label: '900 - Simples - Outros', type: 'csosn', isSt: false, stWithheld: false }
+];
 
 const CfopConsultant: React.FC = () => {
   const [userState, setUserState] = useState(() => localStorage.getItem('user_state') || 'MG');
   const [originalCfop, setOriginalCfop] = useState('');
+  const [originalCst, setOriginalCst] = useState('60'); // Default to 60 for Substituição Tributária
+  const [clientCnpj, setClientCnpj] = useState('');
+  const [clientName, setClientName] = useState('');
+  const [clientCnae, setClientCnae] = useState('');
+  const [isSearchingCnpj, setIsSearchingCnpj] = useState(false);
+  const [cnpjError, setCnpjError] = useState<string | null>(null);
+  const [isContributor, setIsContributor] = useState(true);
+
+  const [savedClients, setSavedClients] = useState<SavedClient[]>([]);
+  const [isManualEntry, setIsManualEntry] = useState(false);
+
   const [originState, setOriginState] = useState('SP');
   const [destinationState, setDestinationState] = useState('MG');
   const [ncmQuery, setNcmQuery] = useState('');
   const [isSearchingNcm, setIsSearchingNcm] = useState(false);
-  const [isStProduct, setIsStProduct] = useState(false);
-  const [stAlreadyWithheld, setStAlreadyWithheld] = useState(false);
+  const [intendedUse, setIntendedUse] = useState<'resale' | 'consumption' | 'fixed_asset' | 'industrialization'>('resale');
   
   const [result, setResult] = useState<CfopConsultation | null>(null);
   const [history, setHistory] = useState<CfopConsultation[]>([]);
@@ -38,6 +115,55 @@ const CfopConsultant: React.FC = () => {
     const savedHistory = localStorage.getItem('cfop_history_v2');
     if (savedHistory) setHistory(JSON.parse(savedHistory));
   }, []);
+
+  useEffect(() => {
+    const saved = localStorage.getItem('cfop_saved_clients');
+    if (saved) {
+      try {
+        setSavedClients(JSON.parse(saved));
+      } catch (e) {
+        console.error('Erro ao carregar clientes salvos', e);
+      }
+    }
+  }, []);
+
+  const handleSaveClient = () => {
+    const cleanCnpj = clientCnpj.replace(/\D/g, '');
+    if (!cleanCnpj || !clientName) return;
+
+    const newClient: SavedClient = {
+      id: Date.now().toString(),
+      cnpj: clientCnpj,
+      name: clientName.trim(),
+      state: destinationState,
+      isContributor,
+      cnae: clientCnae || undefined,
+      timestamp: Date.now()
+    };
+
+    // Filter out existing by CNPJ and add new client at the beginning
+    const updated = [newClient, ...savedClients.filter(c => c.cnpj.replace(/\D/g, '') !== cleanCnpj)];
+    setSavedClients(updated);
+    localStorage.setItem('cfop_saved_clients', JSON.stringify(updated));
+  };
+
+  const handleDeleteSavedClient = (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
+    const updated = savedClients.filter(c => c.id !== id);
+    setSavedClients(updated);
+    localStorage.setItem('cfop_saved_clients', JSON.stringify(updated));
+  };
+
+  const handleSelectSavedClient = (client: SavedClient) => {
+    setClientCnpj(client.cnpj);
+    setClientName(client.name);
+    setDestinationState(client.state);
+    setIsContributor(client.isContributor);
+    setClientCnae(client.cnae || '');
+    setIsManualEntry(false);
+  };
+
+  const isAlreadySaved = savedClients.some(c => c.cnpj.replace(/\D/g, '') === clientCnpj.replace(/\D/g, ''));
 
   const saveToHistory = (consultation: CfopConsultation) => {
     const newHistory = [consultation, ...history.filter(h => h.id !== consultation.id)].slice(0, 5);
@@ -70,82 +196,228 @@ const CfopConsultant: React.FC = () => {
     
     const alerts: string[] = [];
     if (hasCest || hasStKeyword) {
-      alerts.push(`Produto sujeito a Substituição Tributária (CEST: ${primary.cest || 'Não informado'}).`);
+      alerts.push(`Este item possui indícios de Substituição Tributária no NCM (CEST: ${primary.cest || 'Não informado'}).`);
     }
     
     const exemptionKeywords = ['isenção', 'isento', 'redução de base', 'regime especial', 'diferimento'];
     if (exemptionKeywords.some(k => statusNote.includes(k) || description.includes(k))) {
-      alerts.push("Possível isenção, redução de base ou regime especial de ICMS detectado. Verifique a legislação específica.");
+      alerts.push("Possível isenção, redução de base ou regime especial de ICMS detectado no NCM.");
     }
 
     return { hasSt: hasCest || hasStKeyword, alerts };
   };
 
-  const convertCfop = (cfop: string, fromState: string, toState: string, isEntry: boolean, hasSt: boolean, stWithheld: boolean): string => {
+  const formatCnpj = (value: string) => {
+    const cleaned = value.replace(/\D/g, '');
+    if (cleaned.length <= 2) return cleaned;
+    if (cleaned.length <= 5) return `${cleaned.slice(0, 2)}.${cleaned.slice(2)}`;
+    if (cleaned.length <= 8) return `${cleaned.slice(0, 2)}.${cleaned.slice(2, 5)}.${cleaned.slice(5)}`;
+    if (cleaned.length <= 12) return `${cleaned.slice(0, 2)}.${cleaned.slice(2, 5)}.${cleaned.slice(5, 8)}/${cleaned.slice(8)}`;
+    return `${cleaned.slice(0, 2)}.${cleaned.slice(2, 5)}.${cleaned.slice(5, 8)}/${cleaned.slice(8, 12)}-${cleaned.slice(12, 14)}`;
+  };
+
+  const formatNcm = (value: string) => {
+    const cleaned = value.replace(/\D/g, '');
+    if (cleaned.length <= 4) return cleaned;
+    if (cleaned.length <= 6) return `${cleaned.slice(0, 4)}.${cleaned.slice(4)}`;
+    return `${cleaned.slice(0, 4)}.${cleaned.slice(4, 6)}.${cleaned.slice(6, 8)}`;
+  };
+
+  const handleCnpjLookup = async () => {
+    const cleanCnpj = clientCnpj.replace(/\D/g, '');
+    if (cleanCnpj.length !== 14) {
+      setCnpjError('O CNPJ deve conter exatamente 14 dígitos.');
+      return;
+    }
+
+    setIsSearchingCnpj(true);
+    setCnpjError(null);
+    setClientName('');
+    setClientCnae('');
+
+    try {
+      const response = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${cleanCnpj}`);
+      if (!response.ok) {
+        throw new Error('CNPJ não encontrado ou indisponível.');
+      }
+      const data = await response.json();
+      if (data.razao_social) {
+        setClientName(data.razao_social);
+        if (data.uf && BRAZIL_STATES.includes(data.uf)) {
+          setDestinationState(data.uf);
+        }
+        if (data.cnae_fiscal_descricao) {
+          setClientCnae(data.cnae_fiscal_descricao);
+          // Auto-deduce ICMS contributor: If CNAE mentions services that do not collect ICMS (like tech, consulting, medical)
+          const lowerCnae = data.cnae_fiscal_descricao.toLowerCase();
+          const likelyServiceOnly = ['consultoria', 'desenvolvimento', 'tecnologia', 'médico', 'odonto', 'arquitetura', 'engenharia', 'advocacia', 'ensino'].some(k => lowerCnae.includes(k));
+          setIsContributor(!likelyServiceOnly);
+        } else {
+          setIsContributor(true);
+        }
+      } else {
+        throw new Error('Dados incompletos retornados.');
+      }
+    } catch (err: any) {
+      console.error('Erro na consulta de CNPJ:', err);
+      setCnpjError('CNPJ inválido ou API pública instável. Você pode configurar o Estado de destino manualmente.');
+    } finally {
+      setIsSearchingCnpj(false);
+    }
+  };
+
+  const convertCfop = (
+    cfop: string,
+    fromState: string,
+    toState: string,
+    isEntry: boolean,
+    cstSelected: string,
+    use: 'resale' | 'consumption' | 'fixed_asset' | 'industrialization'
+  ): string => {
     if (!cfop || cfop.length < 4) return '';
-    const lastThree = cfop.substring(1);
     
+    const cleanCst = cstSelected.replace(/\D/g, '');
+    const isStWithheld = ['60', '260', '500'].includes(cleanCst);
+    const hasSt = isStWithheld || ['10', '30', '70', '201', '202', '203', '210', '230', '270'].includes(cleanCst);
+
     if (isEntry) {
       let prefix = '1';
       if (fromState === 'EX') prefix = '3';
-      else if (fromState !== toState) prefix = '2';
+      else if (fromState !== userState) prefix = '2';
       
-      if (hasSt) {
-        if (stWithheld) return prefix + '102'; // If already withheld, use normal purchase CFOP
-        return prefix + '403'; // If not withheld, use ST purchase CFOP
+      if (use === 'consumption') {
+        return hasSt ? prefix + '407' : prefix + '556';
       }
-      return prefix + lastThree;
+      
+      if (use === 'fixed_asset') {
+        return hasSt ? prefix + '406' : prefix + '551';
+      }
+
+      if (use === 'industrialization') {
+        return hasSt ? prefix + '401' : prefix + '101';
+      }
+      
+      // Default: Resale
+      return hasSt ? prefix + '403' : prefix + '102';
     } else {
+      // Exit
+      if (use === 'consumption' || use === 'fixed_asset') return '';
+      
       let prefix = '5';
       if (toState === 'EX') prefix = '7';
       else if (toState !== userState) prefix = '6';
       
-      if (hasSt) {
-        if (stWithheld) return prefix + '102'; // If already withheld, use normal resale CFOP
-        return prefix + '403'; // If not withheld, use ST resale CFOP
+      if (use === 'industrialization') {
+        return hasSt ? prefix + '401' : prefix + '101'; // returns e.g. 5401/6401 or 5101/6101
       }
-      return prefix + lastThree;
+      
+      // Default: Resale
+      if (hasSt) {
+        if (isStWithheld) {
+          return toState === userState ? '5405' : '6404';
+        }
+        return toState === userState ? '5403' : '6403';
+      }
+      return prefix + '102'; // returns e.g. 5102/6102
+    }
+  };
+
+  const getCfopRationale = (
+    cfop: string,
+    isEntry: boolean,
+    cst: string,
+    use: 'resale' | 'consumption' | 'fixed_asset' | 'industrialization',
+    toState: string,
+    userState: string
+  ): string => {
+    if (!cfop) return '';
+    const cleanCst = cst.replace(/\D/g, '');
+    const isStWithheld = ['60', '260', '500'].includes(cleanCst);
+    const hasSt = isStWithheld || ['10', '30', '70', '201', '202', '203', '210', '230', '270'].includes(cleanCst);
+
+    if (isEntry) {
+      if (use === 'consumption') {
+        return hasSt
+          ? `Sua empresa está adquirindo um item sujeito a ICMS-ST para consumo interno. Como não há crédito fiscal nem revenda, o registro de entrada nos seus livros é feito sob o CFOP de uso/consumo com ST (${cfop}).`
+          : `Compra padrão de material para uso ou consumo, sem incidência de Substituição Tributária. Entrada registrada sob o CFOP de uso/consumo normal (${cfop}).`;
+      }
+      if (use === 'fixed_asset') {
+        return hasSt
+          ? `Sua empresa está adquirindo um bem para o ativo imobilizado que possui incidência de ICMS-ST. O registro de entrada deve refletir a ST no ativo com o CFOP ${cfop}.`
+          : `Compra padrão de bem para o ativo imobilizado, sem incidência de Substituição Tributária. Entrada registrada sob o CFOP de ativo normal (${cfop}).`;
+      }
+      if (use === 'industrialization') {
+        return hasSt
+          ? `Insumo sujeito à Substituição Tributária adquirido para processo de industrialização. Mesmo com ST, a classificação correta de entrada industrial é o CFOP ${cfop}.`
+          : `Compra padrão de insumos e matérias-primas para processo produtivo (sem ST). Entrada registrada sob o CFOP ${cfop}.`;
+      }
+      // resale (comercialização)
+      return hasSt
+        ? `Mercadoria sujeita à Substituição Tributária adquirida para fins de revenda futura. A entrada correta nos seus livros fiscais é o CFOP ${cfop}.`
+        : `Mercadoria tributada pelo regime comum de ICMS adquirida para fins de revenda normal. Entrada registrada sob o CFOP ${cfop}.`;
+    } else {
+      // Saída (Venda)
+      if (use === 'industrialization') {
+        return hasSt
+          ? `Venda de produto fabricado por você que está sujeito à ST. Você atua como o CONTRIBUINTE SUBSTITUTO, responsável por recolher a ST da cadeia subsequente. Use o CFOP ${cfop}.`
+          : `Venda de produto de fabricação própria sob o regime normal de tributação (sem ST). Use o CFOP ${cfop}.`;
+      }
+      
+      // resale (comercialização)
+      if (hasSt) {
+        if (isStWithheld) {
+          if (toState === userState) {
+            return `Como você adquiriu a mercadoria com ICMS-ST já recolhido anteriormente (CST ${cst}) e está revendendo dentro do seu Estado, você é o SUBSTITUÍDO. A sua venda interna NÃO gera novo débito de ICMS próprio nem de ST. Use o CFOP ${cfop} para faturar.`;
+          } else {
+            return `Venda interestadual de mercadoria que teve o imposto retido anteriormente. Se houver Convênio/Protocolo com o estado de destino (${toState}), você poderá ter que reter a ST novamente usando CFOP 6403, caso contrário use o CFOP ${cfop} (ou 6102 se não-contribuinte).`;
+          }
+        } else {
+          return `Venda de mercadoria com ST onde você é o responsável pela retenção do imposto (Substituto Tributário) na saída. Use o CFOP ${cfop}.`;
+        }
+      }
+      return `Venda padrão de mercadoria adquirida de terceiros sob o regime normal de tributação (sem ST). Use o CFOP ${cfop}.`;
     }
   };
 
   const handleConsult = async () => {
     if (!originalCfop || originalCfop.length < 4) return;
 
-    let hasSt = false;
+    setResult(null);
     let alerts: string[] = [];
     let productDescription = '';
 
     try {
       if (ncmQuery.trim()) {
         setIsSearchingNcm(true);
-        const ncmData = await searchNcm(ncmQuery);
+        const cleanNcm = ncmQuery.replace(/\D/g, '');
+        const ncmData = await searchNcm(cleanNcm);
         const stInfo = detectSt(ncmData);
-        hasSt = stInfo.hasSt;
         alerts = stInfo.alerts;
         if (ncmData.length > 0) {
           productDescription = ncmData[0].description;
         }
-        setIsStProduct(hasSt);
-      } else {
-        setIsStProduct(false);
       }
 
-      const entry = convertCfop(originalCfop, originState, userState, true, hasSt, stAlreadyWithheld);
-      const exit = convertCfop(originalCfop, userState, destinationState, false, hasSt, stAlreadyWithheld);
-      const internalExit = convertCfop(originalCfop, userState, userState, false, hasSt, stAlreadyWithheld);
+      const entry = convertCfop(originalCfop, originState, userState, true, originalCst, intendedUse);
+      const exit = convertCfop(originalCfop, userState, destinationState, false, originalCst, intendedUse);
+      const internalExit = convertCfop(originalCfop, userState, userState, false, originalCst, intendedUse);
 
       const newConsultation: CfopConsultation = {
         id: Date.now().toString(),
         productDescription,
         ncm: ncmQuery,
         originalCfop,
+        originalCst,
+        clientCnpj: clientCnpj || undefined,
+        clientName: clientName || undefined,
         originState,
         userState,
         destinationState,
         suggestedEntryCfop: entry,
         suggestedExitCfop: exit,
         suggestedInternalExitCfop: internalExit,
-        hasSt,
+        intendedUse,
+        hasSt: ['10', '30', '60', '70', '260', '201', '202', '203', '500'].includes(originalCst.replace(/\D/g, '')),
         alerts,
         timestamp: Date.now()
       };
@@ -178,9 +450,9 @@ const CfopConsultant: React.FC = () => {
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
           <div>
             <h2 className="text-2xl font-black text-slate-900 flex items-center gap-3">
-              <i className="fas fa-exchange-alt text-blue-600"></i> Consultor de CFOP
+              <i className="fas fa-exchange-alt text-blue-600 animate-pulse"></i> Consultor de CFOP 2.0
             </h2>
-            <p className="text-slate-500 text-sm mt-1">Identifique os códigos de entrada e saída com inteligência fiscal.</p>
+            <p className="text-slate-500 text-sm mt-1">Defina CFOPs de entrada e saída com precisão baseada em CST, finalidade de compra e CNPJ do cliente.</p>
           </div>
           
           <div className="flex items-center gap-3 bg-slate-50 p-2 rounded-2xl border border-slate-200">
@@ -188,7 +460,7 @@ const CfopConsultant: React.FC = () => {
             <select 
               value={userState}
               onChange={(e) => setUserState(e.target.value)}
-              className="bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-sm font-bold text-blue-600 outline-none focus:ring-2 focus:ring-blue-500"
+              className="bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-sm font-bold text-blue-600 outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
             >
               {BRAZIL_STATES.filter(s => s !== 'EX').map(s => (
                 <option key={s} value={s}>{s}</option>
@@ -198,185 +470,522 @@ const CfopConsultant: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-          <div className="space-y-5">
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5 ml-1">CFOP da NF de Origem</label>
-                <input 
-                  type="text" 
-                  value={originalCfop}
-                  onChange={(e) => setOriginalCfop(e.target.value.replace(/\D/g, '').substring(0, 4))}
-                  onKeyDown={(e) => e.key === 'Enter' && handleConsult()}
-                  placeholder="Ex: 6102"
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition-all font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5 ml-1">Estado de Origem</label>
-                <select 
-                  value={originState}
-                  onChange={(e) => setOriginState(e.target.value)}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition-all"
-                >
-                  {BRAZIL_STATES.map(s => (
-                    <option key={s} value={s}>{s}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5 ml-1">NCM do Produto (Opcional)</label>
-                <input 
-                  type="text" 
-                  value={ncmQuery}
-                  onChange={(e) => setNcmQuery(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && handleConsult()}
-                  placeholder="Ex: 8482.10.10"
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition-all font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5 ml-1">Estado de Destino</label>
-                <select 
-                  value={destinationState}
-                  onChange={(e) => setDestinationState(e.target.value)}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition-all"
-                >
-                  {BRAZIL_STATES.map(s => (
-                    <option key={s} value={s}>{s}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {isStProduct && (
-              <div className="p-5 bg-blue-50 rounded-2xl border border-blue-100 space-y-3 animate-in slide-in-from-top-2 duration-300">
-                <p className="text-xs font-bold text-blue-900">A nota fiscal já possui ST retida pelo fornecedor (campo vICMSST preenchido)?</p>
-                <div className="flex gap-4">
-                  <button 
-                    onClick={() => setStAlreadyWithheld(true)}
-                    className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all ${stAlreadyWithheld ? 'bg-blue-600 text-white shadow-md' : 'bg-white text-blue-600 border border-blue-200'}`}
+          {/* Form Side */}
+          <div className="space-y-6">
+            
+            {/* CNPJ / Client Search Section */}
+            <div className="bg-slate-50 rounded-2xl p-5 border border-slate-200 space-y-4">
+              <div className="flex justify-between items-center">
+                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Cliente / Destinatário (Opcional)</span>
+                <div className="flex items-center gap-3">
+                  {clientName && !isManualEntry && (
+                    <span className="bg-emerald-50 text-emerald-700 text-[10px] font-bold px-2 py-0.5 rounded-md border border-emerald-100">
+                      Localizado
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsManualEntry(!isManualEntry);
+                      if (!isManualEntry) {
+                        // clear when turning on manual
+                      }
+                    }}
+                    className="text-[10px] font-black text-blue-600 hover:text-blue-700 hover:underline uppercase tracking-wider cursor-pointer"
                   >
-                    Sim
-                  </button>
-                  <button 
-                    onClick={() => setStAlreadyWithheld(false)}
-                    className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all ${!stAlreadyWithheld ? 'bg-blue-600 text-white shadow-md' : 'bg-white text-blue-600 border border-blue-200'}`}
-                  >
-                    Não
+                    {isManualEntry ? 'Usar Busca CNPJ' : 'Cadastro Manual'}
                   </button>
                 </div>
-                <p className="text-[10px] text-blue-700 leading-tight italic">
-                  "Se a nota do fornecedor tiver o campo vICMSST preenchido com valor, a ST já foi recolhida por ele. Caso contrário, você é o substituto tributário."
-                </p>
               </div>
-            )}
 
+              {/* Saved Clients List */}
+              {savedClients.length > 0 && (
+                <div className="bg-white rounded-xl p-3 border border-slate-200 space-y-2">
+                  <div className="flex justify-between items-center">
+                    <span className="text-[9px] font-black uppercase tracking-widest text-slate-400 flex items-center gap-1.5">
+                      <i className="fas fa-star text-amber-500 animate-pulse"></i> Clientes Recorrentes ({savedClients.length})
+                    </span>
+                    {clientCnpj && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setClientCnpj('');
+                          setClientName('');
+                          setClientCnae('');
+                          setIsManualEntry(false);
+                        }}
+                        className="text-[9px] font-bold text-red-500 hover:underline uppercase cursor-pointer"
+                      >
+                        Limpar Seleção
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 gap-1.5 max-h-36 overflow-y-auto pr-1">
+                    {savedClients.map(client => {
+                      const isSelected = clientCnpj.replace(/\D/g, '') === client.cnpj.replace(/\D/g, '');
+                      return (
+                        <div 
+                          key={client.id}
+                          onClick={() => handleSelectSavedClient(client)}
+                          className={`flex items-center justify-between p-2 rounded-lg border text-xs transition-all cursor-pointer ${
+                            isSelected 
+                              ? 'bg-blue-50/50 border-blue-300 text-blue-900 font-bold' 
+                              : 'bg-slate-50/50 border-slate-100 hover:border-slate-300 text-slate-700'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 truncate pr-2">
+                            <i className={`fas fa-building ${isSelected ? 'text-blue-600' : 'text-slate-400'} text-[10px]`}></i>
+                            <div className="truncate">
+                              <p className="font-bold truncate leading-tight">{client.name}</p>
+                              <p className="text-[10px] text-slate-400 font-mono font-medium">{client.cnpj}</p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="bg-slate-100 text-slate-600 text-[10px] px-1.5 py-0.5 rounded font-bold font-mono">
+                              {client.state}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => handleDeleteSavedClient(e, client.id)}
+                              className="text-slate-300 hover:text-red-500 p-1 rounded hover:bg-slate-100 transition-all cursor-pointer"
+                              title="Remover"
+                            >
+                              <i className="fas fa-trash-alt text-[10px]"></i>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {isManualEntry ? (
+                /* Manual Entry Form */
+                <div className="space-y-3 bg-white p-4 rounded-xl border border-slate-200">
+                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider mb-2">Cadastrar Cliente Manualmente</p>
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">CNPJ do Cliente</label>
+                    <input 
+                      type="text" 
+                      value={clientCnpj}
+                      onChange={(e) => setClientCnpj(formatCnpj(e.target.value))}
+                      placeholder="00.000.000/0001-00"
+                      maxLength={18}
+                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition-all font-mono text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">Nome / Razão Social</label>
+                    <input 
+                      type="text" 
+                      value={clientName}
+                      onChange={(e) => setClientName(e.target.value)}
+                      placeholder="Ex: Minha Empresa LTDA"
+                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition-all text-sm font-bold"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">UF Destino</label>
+                      <select 
+                        value={destinationState}
+                        onChange={(e) => setDestinationState(e.target.value)}
+                        className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-sm font-bold cursor-pointer"
+                      >
+                        {BRAZIL_STATES.map(s => (
+                          <option key={s} value={s}>{s}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">Contribuinte ICMS</label>
+                      <div className="flex items-center gap-1.5 mt-2.5">
+                        <input 
+                          type="checkbox" 
+                          id="contrib_manual" 
+                          checked={isContributor}
+                          onChange={(e) => setIsContributor(e.target.checked)}
+                          className="rounded text-blue-600 focus:ring-blue-500 cursor-pointer"
+                        />
+                        <label htmlFor="contrib_manual" className="font-bold text-slate-700 cursor-pointer text-[11px] select-none">
+                          {isContributor ? 'Sim (Contribuinte)' : 'Não (Uso/Serviço)'}
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+                  
+                  <button
+                    type="button"
+                    onClick={handleSaveClient}
+                    disabled={!clientName || clientCnpj.replace(/\D/g, '').length !== 14}
+                    className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 shadow-sm mt-2 cursor-pointer"
+                  >
+                    <i className="fas fa-save"></i>
+                    {isAlreadySaved ? 'Atualizar Cliente na Memória' : 'Cadastrar na Memória'}
+                  </button>
+                </div>
+              ) : (
+                /* Search Lookup Form */
+                <div className="space-y-4">
+                  <div className="flex gap-2">
+                    <div className="relative flex-grow">
+                      <input 
+                        type="text" 
+                        value={clientCnpj}
+                        onChange={(e) => setClientCnpj(formatCnpj(e.target.value))}
+                        placeholder="CNPJ do Cliente (Ex: 00.000.000/0001-00)"
+                        maxLength={18}
+                        className="w-full pl-10 pr-4 py-3 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition-all font-mono text-sm"
+                      />
+                      <i className="fas fa-building absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleCnpjLookup}
+                      disabled={isSearchingCnpj || clientCnpj.replace(/\D/g, '').length !== 14}
+                      className="bg-slate-900 hover:bg-slate-800 text-white px-4 py-3 rounded-xl text-xs font-bold transition-all disabled:opacity-40 shrink-0 flex items-center gap-1.5 cursor-pointer"
+                    >
+                      {isSearchingCnpj ? <i className="fas fa-sync fa-spin"></i> : <i className="fas fa-search-location"></i>}
+                      Buscar
+                    </button>
+                  </div>
+
+                  {cnpjError && (
+                    <p className="text-[10px] text-amber-600 font-medium leading-normal italic">{cnpjError}</p>
+                  )}
+
+                  {clientName && (
+                    <div className="bg-white p-3.5 rounded-xl border border-slate-200 text-xs space-y-2">
+                      <p className="font-bold text-slate-800 uppercase leading-snug">{clientName}</p>
+                      {clientCnae && (
+                        <p className="text-slate-500 leading-normal font-medium"><strong className="text-[10px] text-slate-400 uppercase tracking-wider block">Atividade Principal:</strong> {clientCnae}</p>
+                      )}
+                      <div className="flex gap-4 pt-1.5 border-t border-slate-100">
+                        <div>
+                          <span className="text-[9px] text-slate-400 font-bold block uppercase tracking-wider">Estado</span>
+                          <span className="font-mono font-bold text-blue-600">{destinationState}</span>
+                        </div>
+                        <div>
+                          <span className="text-[9px] text-slate-400 font-bold block uppercase tracking-wider">Contribuição ICMS</span>
+                          <div className="flex items-center gap-1.5 mt-0.5">
+                            <input 
+                              type="checkbox" 
+                              id="contrib" 
+                              checked={isContributor}
+                              onChange={(e) => setIsContributor(e.target.checked)}
+                              className="rounded text-blue-600 focus:ring-blue-500 cursor-pointer"
+                            />
+                            <label htmlFor="contrib" className="font-bold text-slate-700 cursor-pointer text-[11px] select-none">
+                              {isContributor ? 'Sim (Contribuinte)' : 'Não (Uso/Serviço)'}
+                            </label>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Add quick save option for looked up client */}
+                      <button
+                        type="button"
+                        onClick={handleSaveClient}
+                        className={`w-full py-2 px-3 rounded-xl text-xs font-black uppercase tracking-wider transition-all border flex items-center justify-center gap-1.5 mt-2 ${
+                          isAlreadySaved
+                            ? 'bg-slate-100 border-slate-200 text-slate-500 cursor-default'
+                            : 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100 shadow-sm cursor-pointer'
+                        }`}
+                        disabled={isAlreadySaved}
+                      >
+                        <i className={`fas ${isAlreadySaved ? 'fa-check text-emerald-500' : 'fa-star text-amber-500 animate-pulse'}`}></i>
+                        {isAlreadySaved ? 'Cliente Salvo na Memória' : 'Salvar nos Clientes Recorrentes'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Invoice Origin Data */}
+            <div className="space-y-4">
+              <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 block mb-1">Dados da Nota de Origem</span>
+              
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5 ml-1">CFOP de Origem</label>
+                  <input 
+                    type="text" 
+                    value={originalCfop}
+                    onChange={(e) => setOriginalCfop(e.target.value.replace(/\D/g, '').substring(0, 4))}
+                    onKeyDown={(e) => e.key === 'Enter' && handleConsult()}
+                    placeholder="Ex: 5102, 6403"
+                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition-all font-mono text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5 ml-1">Estado Emissor</label>
+                  <select 
+                    value={originState}
+                    onChange={(e) => setOriginState(e.target.value)}
+                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition-all text-sm cursor-pointer"
+                  >
+                    {BRAZIL_STATES.map(s => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5 ml-1">CST / CSOSN da Nota</label>
+                  <select
+                    value={originalCst}
+                    onChange={(e) => setOriginalCst(e.target.value)}
+                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition-all text-sm cursor-pointer"
+                  >
+                    <optgroup label="Regime Normal (CST)">
+                      {CST_OPTIONS.filter(o => o.type === 'cst').map(o => (
+                        <option key={o.code} value={o.code}>{o.label}</option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Simples Nacional (CSOSN)">
+                      {CST_OPTIONS.filter(o => o.type === 'csosn').map(o => (
+                        <option key={o.code} value={o.code}>{o.label}</option>
+                      ))}
+                    </optgroup>
+                  </select>
+                </div>
+                
+                <div>
+                  <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5 ml-1">NCM do Produto (Opcional)</label>
+                  <input 
+                    type="text" 
+                    value={ncmQuery}
+                    onChange={(e) => setNcmQuery(formatNcm(e.target.value))}
+                    onKeyDown={(e) => e.key === 'Enter' && handleConsult()}
+                    placeholder="Ex: 8482.10.10"
+                    maxLength={10}
+                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition-all font-mono text-sm"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Target Settings */}
+            <div className="space-y-4">
+              <div className="flex justify-between items-center">
+                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Parâmetros de Destino</span>
+                {!clientName && (
+                  <span className="text-[10px] text-slate-400 italic">Preencha o CNPJ para auto-selecionar</span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5 ml-1">Destino da sua Operação</label>
+                  <select 
+                    value={destinationState}
+                    onChange={(e) => setDestinationState(e.target.value)}
+                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition-all text-sm cursor-pointer"
+                  >
+                    {BRAZIL_STATES.map(s => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                  </select>
+                </div>
+                
+                <div>
+                  <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5 ml-1">Finalidade da sua Compra</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {[
+                      { id: 'resale', label: 'Revenda', icon: 'fa-shopping-cart' },
+                      { id: 'industrialization', label: 'Industrializ.', icon: 'fa-industry' },
+                      { id: 'consumption', label: 'Uso/Consumo', icon: 'fa-box-open' },
+                      { id: 'fixed_asset', label: 'Imobilizado', icon: 'fa-building' }
+                    ].filter(use => use.id === 'resale' || use.id === 'industrialization').map(use => (
+                      <button
+                        key={use.id}
+                        type="button"
+                        onClick={() => setIntendedUse(use.id as any)}
+                        className={`flex items-center justify-center gap-2 py-3 rounded-xl border transition-all ${intendedUse === use.id ? 'bg-blue-600 border-blue-600 text-white shadow-md' : 'bg-white border-slate-200 text-slate-600 hover:border-blue-300'}`}
+                      >
+                        <i className={`fas ${use.icon} text-xs`}></i>
+                        <span className="text-xs font-bold">{use.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 pt-1">
+                <span className="text-[9px] text-slate-400 uppercase font-black ml-1 block">Outros usos (não geram faturamento de saída):</span>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { id: 'consumption', label: 'Material para Uso ou Consumo', icon: 'fa-box-open' },
+                    { id: 'fixed_asset', label: 'Ativo Imobilizado', icon: 'fa-building' }
+                  ].map(use => (
+                    <button
+                      key={use.id}
+                      type="button"
+                      onClick={() => setIntendedUse(use.id as any)}
+                      className={`flex items-center justify-center gap-2 py-3 rounded-xl border transition-all ${intendedUse === use.id ? 'bg-indigo-600 border-indigo-600 text-white shadow-md' : 'bg-white border-slate-200 text-slate-600 hover:border-indigo-300'}`}
+                    >
+                      <i className={`fas ${use.icon} text-xs`}></i>
+                      <span className="text-xs font-bold">{use.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Run Button */}
             <button 
               onClick={handleConsult}
               disabled={isSearchingNcm || originalCfop.length < 4}
-              className="w-full bg-blue-600 hover:bg-blue-700 text-white py-4 rounded-2xl font-black uppercase tracking-widest text-xs shadow-lg shadow-blue-600/20 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+              className="w-full bg-blue-600 hover:bg-blue-700 text-white py-4 rounded-2xl font-black uppercase tracking-widest text-xs shadow-lg shadow-blue-600/20 transition-all disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
             >
-              {isSearchingNcm ? <i className="fas fa-sync fa-spin"></i> : <i className="fas fa-calculator"></i>}
-              {isSearchingNcm ? 'Analisando NCM...' : 'Consultar CFOPs'}
+              {isSearchingNcm ? <i className="fas fa-sync fa-spin"></i> : <i className="fas fa-magic"></i>}
+              {isSearchingNcm ? 'Analisando NCM com IA...' : 'Classificar Operações (2.0)'}
             </button>
           </div>
 
-          <div className="bg-slate-50 rounded-3xl p-6 border border-slate-200 flex flex-col justify-center min-h-[350px]">
+          {/* Results Side */}
+          <div className="bg-slate-50 rounded-3xl p-6 border border-slate-200 flex flex-col justify-center min-h-[450px]">
             {result ? (
-              <div className="space-y-6 animate-in zoom-in-95 duration-300">
-                <div className="text-center pb-4 border-b border-slate-200">
-                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Resultado da Operação</p>
-                  <h3 className="text-lg font-bold text-slate-900">
-                    {result.productDescription || `CFOP Original: ${result.originalCfop}`}
-                  </h3>
+              <div className="space-y-6 animate-in zoom-in-95 duration-300 w-full">
+                
+                {/* Header info */}
+                <div className="border-b border-slate-200 pb-4">
+                  <div className="flex justify-between items-start gap-4">
+                    <div>
+                      <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-0.5">Operação Analisada</p>
+                      <h3 className="text-xl font-black text-slate-900 font-mono">
+                        CFOP {result.originalCfop} + CST {result.originalCst}
+                      </h3>
+                      {result.clientName && (
+                        <p className="text-xs text-blue-600 font-bold mt-1 uppercase flex items-center gap-1">
+                          <i className="fas fa-user-tie"></i> {result.clientName}
+                        </p>
+                      )}
+                    </div>
+                    <span className={`text-[9px] font-black px-3 py-1 rounded-full ${result.hasSt ? 'bg-amber-100 text-amber-800 border border-amber-200' : 'bg-blue-100 text-blue-800 border border-blue-200'}`}>
+                      {result.hasSt ? 'COM ICMS-ST' : 'REGIME NORMAL'}
+                    </span>
+                  </div>
+                  {result.productDescription && (
+                    <div className="p-3 bg-white border border-slate-200 rounded-xl mt-3 flex gap-2">
+                      <i className="fas fa-info-circle text-blue-600 mt-0.5 text-xs"></i>
+                      <div>
+                        <p className="text-[9px] font-bold uppercase text-slate-400">NCM {result.ncm} localizado:</p>
+                        <p className="text-xs text-slate-600 font-medium italic">{result.productDescription}</p>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
-                <div className="grid grid-cols-1 gap-4">
-                  <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm group hover:border-blue-500 transition-all relative">
+                {/* Entry Suggestion */}
+                <div className="space-y-2 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm relative">
+                  <button 
+                    onClick={() => copyToClipboard(result.suggestedEntryCfop, 'entry')}
+                    className="absolute top-4 right-4 text-slate-300 hover:text-blue-600 transition-colors cursor-pointer"
+                    title="Copiar CFOP"
+                  >
+                    <i className={`fas ${copiedId === 'entry' ? 'fa-check text-emerald-500' : 'fa-copy'}`}></i>
+                  </button>
+                  <p className="text-[9px] font-black text-blue-600 uppercase tracking-wider">
+                    1. Como escriturar a Entrada (Compra)
+                  </p>
+                  <div className="flex items-baseline gap-3 mt-1">
+                    <span className="text-3xl font-mono font-black text-slate-900">
+                      {result.suggestedEntryCfop}
+                    </span>
+                    <span className="text-xs font-bold text-slate-500">
+                      {CFOP_DESCRIPTIONS[result.suggestedEntryCfop] || 'Código de Entrada'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed font-medium mt-2 pt-2 border-t border-slate-100">
+                    {getCfopRationale(result.suggestedEntryCfop, true, result.originalCst || '60', result.intendedUse || 'resale', result.destinationState, result.userState)}
+                  </p>
+                </div>
+
+                {/* Exit Suggestion */}
+                {result.suggestedExitCfop ? (
+                  <div className="space-y-2 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm relative">
                     <button 
-                      onClick={() => copyToClipboard(result.suggestedEntryCfop, 'entry')}
-                      className={`absolute top-4 right-4 transition-colors ${copiedId === 'entry' ? 'text-emerald-500' : 'text-slate-300 hover:text-blue-600'}`}
+                      onClick={() => copyToClipboard(result.suggestedExitCfop, 'exit')}
+                      className="absolute top-4 right-4 text-slate-300 hover:text-emerald-600 transition-colors cursor-pointer"
                       title="Copiar CFOP"
                     >
-                      <i className={`fas ${copiedId === 'entry' ? 'fa-check' : 'fa-copy'}`}></i>
+                      <i className={`fas ${copiedId === 'exit' ? 'fa-check text-emerald-500' : 'fa-copy'}`}></i>
                     </button>
-                    <p className="text-[9px] font-black text-blue-600 uppercase tracking-widest mb-2">Entrada Sugerida</p>
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-4xl font-mono font-black text-slate-900">{result.suggestedEntryCfop}</span>
+                    <p className="text-[9px] font-black text-emerald-600 uppercase tracking-wider">
+                      2. Como faturar a Saída (Venda)
+                    </p>
+                    <div className="flex items-baseline gap-3 mt-1">
+                      <span className="text-3xl font-mono font-black text-slate-900">
+                        {result.suggestedExitCfop}
+                      </span>
+                      <span className="text-xs font-bold text-slate-500">
+                        {CFOP_DESCRIPTIONS[result.suggestedExitCfop] || 'Código de Saída'}
+                      </span>
                     </div>
-                    <p className="text-[10px] text-slate-500 mt-2 leading-tight">
-                      {CFOP_DESCRIPTIONS[result.suggestedEntryCfop] || 'Código de entrada para comercialização.'}
+                    <p className="text-xs text-slate-600 leading-relaxed font-medium mt-2 pt-2 border-t border-slate-100">
+                      {getCfopRationale(result.suggestedExitCfop, false, result.originalCst || '60', result.intendedUse || 'resale', result.destinationState, result.userState)}
                     </p>
                   </div>
-
-                  <div className="grid grid-cols-1 gap-4">
-                    <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm group hover:border-emerald-500 transition-all relative">
-                      <button 
-                        onClick={() => copyToClipboard(result.suggestedExitCfop, 'exit')}
-                        className={`absolute top-4 right-4 transition-colors ${copiedId === 'exit' ? 'text-emerald-500' : 'text-slate-300 hover:text-emerald-600'}`}
-                        title="Copiar CFOP"
-                      >
-                        <i className={`fas ${copiedId === 'exit' ? 'fa-check' : 'fa-copy'}`}></i>
-                      </button>
-                      <p className="text-[9px] font-black text-emerald-600 uppercase tracking-widest mb-2">Saída ({result.destinationState})</p>
-                      <div className="flex items-baseline gap-2">
-                        <span className="text-3xl font-mono font-black text-slate-900">{result.suggestedExitCfop}</span>
-                      </div>
-                      <p className="text-[10px] text-slate-500 mt-2 leading-tight">
-                        {CFOP_DESCRIPTIONS[result.suggestedExitCfop] || 'Código de saída para revenda.'}
-                      </p>
-                    </div>
+                ) : (
+                  <div className="p-4 bg-indigo-50/50 rounded-2xl border border-indigo-100 flex gap-3 items-center">
+                    <i className="fas fa-info-circle text-indigo-500"></i>
+                    <p className="text-xs text-indigo-900 font-semibold leading-normal">
+                      A finalidade de compra selecionada é {result.intendedUse === 'consumption' ? 'Uso/Consumo' : 'Ativo Imobilizado'}. Portanto, não há uma CFOP de saída (venda) para este item, pois ele permanecerá no seu estabelecimento.
+                    </p>
                   </div>
-                </div>
+                )}
 
+                {/* Alerts Section */}
                 {result.alerts.length > 0 && (
                   <div className="space-y-2">
                     {result.alerts.map((alert, idx) => (
                       <div key={idx} className="p-3 bg-amber-50 rounded-xl border border-amber-100 flex gap-3">
-                        <i className="fas fa-exclamation-circle text-amber-600 mt-0.5"></i>
-                        <p className="text-[10px] text-amber-800 leading-relaxed font-medium">{alert}</p>
+                        <i className="fas fa-exclamation-triangle text-amber-600 mt-0.5 text-xs shrink-0"></i>
+                        <p className="text-xs text-amber-800 leading-relaxed font-semibold">{alert}</p>
                       </div>
                     ))}
                   </div>
                 )}
               </div>
             ) : (
-              <div className="text-center text-slate-400">
+              <div className="text-center text-slate-400 py-10">
                 <i className="fas fa-calculator text-5xl mb-4 opacity-20"></i>
-                <p className="text-sm font-medium">Preencha os dados ao lado para ver as sugestões de CFOP.</p>
+                <p className="text-sm font-black uppercase tracking-wider text-slate-400">Classificação Fiscal</p>
+                <p className="text-xs text-slate-500 mt-1 max-w-xs mx-auto">Preencha os dados fiscais ao lado e clique em consultar para ver as orientações de faturamento.</p>
               </div>
             )}
           </div>
         </div>
       </div>
 
-      {/* Alerta de CFOP Atípico */}
-      {originalCfop && isAtypical(originalCfop) && (
+      {/* Atypical CFOP Warning */}
+      {result && isAtypical(result.originalCfop) && (
         <div className="bg-red-50 border border-red-100 rounded-3xl p-6 flex gap-4 items-start animate-in slide-in-from-top-4">
           <div className="w-10 h-10 rounded-full bg-red-100 flex items-center justify-center shrink-0">
             <i className="fas fa-exclamation-triangle text-red-600"></i>
           </div>
           <div>
-            <h4 className="text-red-900 font-bold text-sm">CFOP de Origem Atípico</h4>
+            <h4 className="text-red-900 font-bold text-sm">CFOP de Origem Atípico para Faturamento Comercial</h4>
             <p className="text-red-800 text-xs mt-1 leading-relaxed">
-              O CFOP informado ({originalCfop}) é comumente usado para remessas, devoluções ou outras operações que não são de compra para comercialização. 
-              Verifique se este produto realmente se destina à revenda antes de prosseguir.
+              O CFOP informado ({result.originalCfop}) refere-se comumente a remessas, devoluções, transferências ou outras operações acessórias que não constituem uma operação de venda clássica. Verifique com atenção antes de registrar o faturamento.
             </p>
           </div>
         </div>
       )}
 
-      {/* Histórico Recente */}
+      {/* Recent Queries History */}
       {history.length > 0 && (
         <div className="bg-white rounded-3xl p-8 shadow-sm border border-slate-100">
           <div className="flex justify-between items-center mb-6">
             <h3 className="text-sm font-black text-slate-900 uppercase tracking-widest flex items-center gap-2">
-              <i className="fas fa-history text-slate-400"></i> Consultas Recentes
+              <i className="fas fa-history text-slate-400"></i> Consultas Recentes (CFOP 2.0)
             </h3>
-            <button onClick={clearHistory} className="text-[10px] font-black text-red-500 uppercase tracking-widest hover:underline">Limpar Tudo</button>
+            <button onClick={clearHistory} className="text-[10px] font-black text-red-500 uppercase tracking-widest hover:underline cursor-pointer">Limpar Tudo</button>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {history.map(item => (
@@ -384,37 +993,41 @@ const CfopConsultant: React.FC = () => {
                 key={item.id} 
                 onClick={() => {
                   setOriginalCfop(item.originalCfop);
+                  if (item.originalCst) setOriginalCst(item.originalCst);
+                  if (item.clientCnpj) setClientCnpj(item.clientCnpj);
+                  if (item.clientName) setClientName(item.clientName);
                   setOriginState(item.originState);
                   setDestinationState(item.destinationState);
                   setNcmQuery(item.ncm || '');
+                  if (item.intendedUse) setIntendedUse(item.intendedUse);
                   setResult(item);
                 }}
                 className="p-4 bg-slate-50 rounded-2xl border border-slate-200 hover:border-blue-500 cursor-pointer transition-all group relative"
               >
                 <button 
                   onClick={(e) => deleteHistoryItem(e, item.id)}
-                  className="absolute top-2 right-2 w-8 h-8 rounded-full bg-red-50 border border-red-100 flex items-center justify-center text-red-500 md:bg-white md:border-slate-200 md:text-slate-300 hover:text-red-600 hover:border-red-200 transition-all opacity-100 md:opacity-0 md:group-hover:opacity-100 z-20"
+                  className="absolute top-2 right-2 w-8 h-8 rounded-full bg-red-50 border border-red-100 flex items-center justify-center text-red-500 md:bg-white md:border-slate-200 md:text-slate-300 hover:text-red-600 hover:border-red-200 transition-all opacity-100 md:opacity-0 md:group-hover:opacity-100 z-20 cursor-pointer"
                   title="Remover"
                 >
                   <i className="fas fa-times text-xs"></i>
                 </button>
-                <div className="flex justify-between items-start mb-2">
+                <div className="flex justify-between items-start mb-2 pr-6">
                   <span className="text-[10px] font-bold text-slate-400">{new Date(item.timestamp).toLocaleDateString()}</span>
                   <span className={`text-[9px] font-black px-2 py-0.5 rounded-full ${item.hasSt ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-700'}`}>
                     {item.hasSt ? 'COM ST' : 'NORMAL'}
                   </span>
                 </div>
-                <p className="text-sm font-bold text-slate-800 line-clamp-1 group-hover:text-blue-600 transition-colors pr-6">
-                  {item.productDescription || `CFOP ${item.originalCfop}`}
+                <p className="text-sm font-black text-slate-800 line-clamp-1 group-hover:text-blue-600 transition-colors pr-6">
+                  {item.clientName || item.productDescription || `CFOP ${item.originalCfop}`}
                 </p>
-                <div className="flex gap-4 mt-3">
+                <div className="flex gap-4 mt-3 pt-2 border-t border-slate-200/60">
                   <div>
-                    <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Entrada</p>
-                    <p className="text-xs font-mono font-bold text-slate-900">{item.suggestedEntryCfop}</p>
+                    <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Origem</p>
+                    <p className="text-xs font-mono font-bold text-slate-900">{item.originalCfop} (CST {item.originalCst})</p>
                   </div>
                   <div>
-                    <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Saída</p>
-                    <p className="text-xs font-mono font-bold text-slate-900">{item.suggestedExitCfop}</p>
+                    <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Sugerida</p>
+                    <p className="text-xs font-mono font-bold text-emerald-600">{item.suggestedExitCfop || item.suggestedEntryCfop}</p>
                   </div>
                 </div>
               </div>

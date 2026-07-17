@@ -1,5 +1,5 @@
 {
-  "name": "NCM Inteligente",
-  "description": "Uma ferramenta avançada para consulta de NCM com suporte a impostos, CEST e análise de chaves de NF-e.",
+  "name": "Gravelux NCM Inteligente",
+  "description": "Ferramenta avançada da Gravelux para consulta de NCM com suporte a impostos, CEST e análise de chaves de NF-e.",
   "requestFramePermissions": []
 }

@@ -54,12 +54,16 @@ export interface CfopConsultation {
   productDescription?: string;
   ncm?: string;
   originalCfop: string;
+  originalCst?: string;
+  clientCnpj?: string;
+  clientName?: string;
   originState: string;
   userState: string;
   destinationState: string;
   suggestedEntryCfop: string;
   suggestedExitCfop: string;
   suggestedInternalExitCfop?: string;
+  intendedUse?: 'resale' | 'consumption' | 'fixed_asset' | 'industrialization';
   hasSt: boolean;
   alerts: string[];
   timestamp: number;
@@ -72,19 +76,61 @@ export interface NfeItem {
   suggestedExitCfop: string;
 }
 
+export enum CalculationMode {
+  NATIONAL = 'national',
+  IMPORT = 'import'
+}
+
+export enum TaxRegime {
+  SIMPLES = 'simples',
+  PRESUMIDO = 'presumido',
+  REAL = 'real'
+}
+
 export interface TaxCalculationResult {
+  // Impostos de Entrada (Compra/Importação)
   ii: number;
   ipi: number;
   pis: number;
   cofins: number;
   icms: number;
   difal: number;
-  totalTaxes: number;
-  finalValue: number;
+  afrmm?: number;
+  despesasAduaneiras?: number;
+  
+  // Créditos Tributários
+  creditoIcms: number;
+  creditoPisCofins: number;
+  
+  // Formação de Preço
+  custoProduto: number;
+  frete: number;
+  despesasAdicionais: number;
+  custoTotal: number;
+  efeitoCreditario: number;
+  custoEfetivo: number;
+  
+  // Venda
+  markup: number;
+  precoVenda: number;
+  impostosVendaTotal: number;
+  lucroBruto: number;
+  lucroLiquido: number;
+  margemPercentual: number;
 }
 
 export interface ProductClassificationInput {
   name: string;
   material: string;
   application: string;
+}
+
+export interface SavedClient {
+  id: string;
+  cnpj: string;
+  name: string;
+  state: string;
+  isContributor: boolean;
+  cnae?: string;
+  timestamp: number;
 }
