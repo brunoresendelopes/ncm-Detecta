@@ -1,5 +1,8 @@
 {
-  "name": "Gravelux NCM Inteligente",
-  "description": "Ferramenta avançada da Gravelux para consulta de NCM com suporte a impostos, CEST e análise de chaves de NF-e.",
-  "requestFramePermissions": []
+  "name": "Detecta NCM Inteligente",
+  "description": "Ferramenta avançada da Detecta para consulta de NCM com suporte a impostos, CEST e análise de chaves de NF-e.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

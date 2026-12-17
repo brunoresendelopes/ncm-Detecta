@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Dados locais do usuário (favoritos, histórico, clientes)
+data/
+.env
+server-dist
